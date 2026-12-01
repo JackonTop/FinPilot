@@ -2,6 +2,7 @@
 
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {ArrowUpRight,LoaderCircle,Send,ShieldCheck,Sparkles} from "lucide-react";
+import Link from "next/link";
 import {Card} from "@/components/ui/card";
 import {useLedger} from "./ledger-provider";
 import {fieldStyle,primaryAction,secondaryAction} from "./styles";
@@ -9,15 +10,15 @@ import type {ChatTurn,Evidence} from "@/lib/copilot/tools";
 
 import {demoQuestions as suggestions} from "@/lib/copilot/release";
 
-export function CopilotChat({personalEnabled,configured}:{personalEnabled:boolean;configured:boolean}){
+export function CopilotChat({personalEnabled,configured,reviewerRestricted,regionRestricted}:{personalEnabled:boolean;configured:boolean;reviewerRestricted:boolean;regionRestricted:boolean}){
   const ledger=useLedger();
   const owner=ledger.mode==="account"?ledger.ownerId:undefined;
-  return <Chat key={owner??"demo"} personalAvailable={Boolean(owner)&&personalEnabled} owner={owner} configured={configured}/>;
+  return <Chat key={owner??"demo"} personalAvailable={Boolean(owner)&&personalEnabled} owner={owner} configured={configured} reviewerRestricted={reviewerRestricted} regionRestricted={regionRestricted}/>;
 }
 
 type Answer={text:string;evidence:Evidence[]};
 type Message={question:string;answer:Answer};
-function Chat({personalAvailable,owner,configured}:{personalAvailable:boolean;owner?:string;configured:boolean}){
+function Chat({personalAvailable,owner,configured,reviewerRestricted,regionRestricted}:{personalAvailable:boolean;owner?:string;configured:boolean;reviewerRestricted:boolean;regionRestricted:boolean}){
   const [scope,setScope]=useState<"demo"|"account">("demo");
   const [adult,setAdult]=useState(false);
   const [consent,setConsent]=useState(false);
@@ -88,7 +89,7 @@ function Chat({personalAvailable,owner,configured}:{personalAvailable:boolean;ow
       </Card>
       </aside>
       <div className="flex min-w-0 flex-col gap-4 xl:col-start-1 xl:row-start-1">
-      {!configured&&<p role="alert" className="rounded-xl border bg-card p-4 text-sm text-destructive">Gemini chưa được cấu hình cho môi trường này.</p>}
+      {!configured&&<p role="alert" className="rounded-xl border bg-card p-4 text-sm text-destructive">{reviewerRestricted?<>Copilot mẫu chỉ mở cho giám khảo được mời. <Link className="underline" href="/login">Đăng nhập tài khoản giám khảo</Link>.</>:regionRestricted?"Copilot mẫu chỉ khả dụng tại Việt Nam.":"Gemini chưa được bật cho môi trường này."}</p>}
       <div className="space-y-3" aria-live="polite">
         {messages.map((message,i)=><article key={i} className="space-y-2">
           <p className="ml-auto max-w-xl whitespace-pre-wrap break-words rounded-xl bg-accent p-4 text-sm text-accent-foreground"><strong>Bạn</strong><br/>{message.question}</p>

@@ -59,3 +59,16 @@ Production Chrome covered Copilot consent and reset, layouts at 390, 768 and 144
 - The Copilot demo accepts only server-owned questions. Hosted AI defaults off and requires operator approval, 18+ attestation and a Vietnam country signal. The private provider keeps separate credentials and model settings and remains disabled.
 - Lint, typecheck, 30 unit tests, production build and Git whitespace check passed. The runtime dependency audit reported zero vulnerabilities. Local production Chrome at 390 px passed stylesheet and layout checks, synthetic Gemini savings evidence (3,333,334 VND/month), rejection of free text and underage requests, and the disabled private endpoint check.
 - Real Upstash verification stopped because both REST variables are missing. Production URL, deployed browser/auth tests, hosted Gemini audience approval and real shared-quota verification remain pending.
+
+## Phase 6 production smoke check
+
+- GitHub main and the Vercel production domain are live. Chrome verified the landing page, CSS and guest demo navigation at 390 and 1440 px. Both existing test accounts passed production login, reload, logout and protected-route redirect. Signup and recovery screens rendered, and an invalid recovery callback redirected to the recovery screen.
+- The real Upstash test admitted exactly 3 of 8 concurrent local processes using a shared quota; QA keys expire after 30 seconds. The hosted Copilot endpoint returned its disabled 403 before the Redis reservation, so production Redis and Gemini calls remain pending.
+- Keep both private AI flags false. Hosted demo activation requires audience and provider approval. End-to-end confirmation email and password replacement on production still require an accessible test inbox.
+
+## Phase 6 reviewer release gate
+
+- Public Vercel Production continues to serve the non-AI product. The new hosted Copilot route requires a protected Preview, a server-verified confirmed reviewer on a UUID allowlist, Vietnam access, adult attestation and consent. Hosted account mode is denied even if private flags are set by mistake.
+- Lint, typecheck, 31 unit tests, production build and diff whitespace check passed. A local production build simulating Preview passed Chrome reviewer login, anonymous and unlisted denial, invalid payload and private-mode denial, a live Gemini synthetic savings answer (3,333,334 VND per month), and HTTP 429 backed by real Upstash.
+- Rechecked the existing public deployment returns 403 for disabled AI. Against hosted Supabase, a second account could neither read nor delete the first account's synthetic transaction or goal. Both test records were removed by the owner.
+- The reviewer code is local. Pending authorized Git push and protected Preview setup, named reviewer invitation, live Vercel Preview Gemini and quota checks, and Production confirmation and password-recovery email checks using an accessible QA inbox.

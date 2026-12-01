@@ -21,3 +21,11 @@ export function parseDemoQuestion(body: Record<string, unknown>) {
   if (Object.keys(body).some((key) => !permitted.includes(key))) return null;
   return resolveDemoQuestion(body.preset);
 }
+
+const reviewerId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+export function isAllowedDemoReviewer(userId: string | undefined, allowlist: string | undefined) {
+  return Boolean(userId && reviewerId.test(userId) && allowlist?.split(",").some(
+    (id) => id.trim().toLowerCase() === userId.toLowerCase(),
+  ));
+}

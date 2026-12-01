@@ -8,7 +8,7 @@ export function hasSupabaseConfiguration() {
 }
 
 // Used by Server Actions and Route Handlers, where Next can commit refreshed cookies.
-export async function createSupabaseServerClient(scope:"account"|"recovery"="account") {
+export async function createSupabaseServerClient(scope:"account"|"recovery"="account", readOnly=false) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return null;
@@ -20,6 +20,7 @@ export async function createSupabaseServerClient(scope:"account"|"recovery"="acc
     cookies: {
       getAll: () => jar.getAll(),
       setAll: changes => {
+        if(readOnly)return;
         for (const { name, value, options } of changes) {
           const shortLived=scope==="recovery"&&(/^finpilot-recovery(?:\.\d+)?$/).test(name)&&options.maxAge!==0;
           jar.set(name,value,shortLived?{...options,maxAge:recoverySeconds}:options);

@@ -9,6 +9,7 @@ import {reserveChat} from "@/lib/copilot/limits";
 import {answerWithGemini,CopilotFailure,personalCopilotEnabled} from "@/lib/copilot/gemini";
 import {LimitUnavailable} from "@/lib/copilot/shared-limit";
 import {eligibleForCopilot,parseDemoQuestion} from "@/lib/copilot/release";
+import {getDemoReviewer} from "@/lib/copilot/reviewer";
 import {parseChat,type CopilotContext} from "@/lib/copilot/tools";
 
 export const runtime="nodejs";
@@ -39,12 +40,14 @@ export async function POST(request:NextRequest){
   const vercel=process.env.VERCEL==="1";
   const local=!vercel&&(process.env.NODE_ENV==="development"||
     (process.env.FINPILOT_PREVIEW==="1"&&["localhost","127.0.0.1","[::1]"].includes(request.nextUrl.hostname)));
-  if(!local&&(!vercel||process.env.GEMINI_HOSTED_DEMO_APPROVED!=="true")){
+  if(!local&&(!vercel||process.env.VERCEL_ENV!=="preview"||process.env.GEMINI_HOSTED_DEMO_APPROVED!=="true")){
     return reply({error:"Copilot chưa được bật cho môi trường này."},403);
   }
   const ip=process.env.VERCEL==="1"?request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim():null;
   const scope=createHash("sha256").update(ip?.slice(0,80)||"shared-local").digest("hex");
   try{
+    const reviewer=vercel?await getDemoReviewer():null;
+    if(vercel&&!reviewer)return reply({error:"Copilot mẫu chỉ dành cho giám khảo đã được cấp quyền. Hãy đăng nhập bằng tài khoản được mời."},403);
     if(!(await reserveChat("network:"+scope,request.signal)))return reply({error:limitError},429);
     const body=await readBody(request).catch(()=>null);
     if(!body||typeof body!=="object"||Array.isArray(body))return reply({error:invalid},400);
@@ -56,6 +59,8 @@ export async function POST(request:NextRequest){
     const question=mode==="demo"?parseDemoQuestion(body as Record<string,unknown>):null;
     const turns=mode==="demo"?(question?[{role:"user" as const,text:question}]:null):parseChat(raw);
     if(!turns)return reply({error:mode==="demo"?"Hãy chọn câu hỏi mẫu có sẵn.":invalid},400);
+    if(vercel&&mode!=="demo")return reply({error:"Phân tích sổ cá nhân chưa được bật."},403);
+    if(reviewer&&!(await reserveChat("reviewer:"+reviewer,request.signal)))return reply({error:limitError},429);
     const asOf=vietnamToday();
     let context:CopilotContext;
     if(mode==="account"){
