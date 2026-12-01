@@ -1,0 +1,3 @@
+export const primaryAction = "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-mint disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none";
+export const secondaryAction = "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border bg-card px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none";
+export const fieldStyle = "mt-1.5 block min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-base text-foreground sm:text-sm";
