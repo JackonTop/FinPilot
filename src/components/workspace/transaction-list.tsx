@@ -1,11 +1,12 @@
 import {ArrowDownLeft,ArrowUpRight,Pencil,Trash2} from "lucide-react";
 import {categoryLabels,formatDate,formatVnd,type Transaction} from "@/lib/finance/transactions";
 
-export function TransactionList({entries,edit,remove,disabled}:{
+export function TransactionList({entries,edit,remove,disabled,lockedOpening=true}:{
   entries:readonly Transaction[];
   edit?:(entry:Transaction)=>void;
   remove?:(entry:Transaction)=>void;
   disabled?:boolean;
+  lockedOpening?:boolean;
 }){
   const managed=Boolean(edit||remove);
   return <div className={managed?"transaction-register":"transaction-recent"}>
@@ -17,7 +18,7 @@ export function TransactionList({entries,edit,remove,disabled}:{
         {entries.map(entry=>{
           const income=entry.direction==="income";
           const Icon=income?ArrowDownLeft:ArrowUpRight;
-          const category=categoryLabels[entry.category];
+          const category=entry.openingBalance?"Số dư đầu kỳ":categoryLabels[entry.category];
           const name=entry.description||category;
           return <tr key={entry.id} className="ledger-row">
             <th scope="row" className="ledger-name">
@@ -33,8 +34,8 @@ export function TransactionList({entries,edit,remove,disabled}:{
             <td className="ledger-date"><time dateTime={entry.date} className="text-muted-foreground tabular-nums">{formatDate(entry.date)}</time></td>
             <td className={"ledger-amount metric-value font-semibold "+(income?"text-primary":"")}>{income?"+":"−"}{formatVnd(entry.amountVnd)}</td>
             {managed&&<td className="ledger-actions"><div className="flex justify-end">
-              {edit&&<button type="button" aria-label={"Sửa "+name} disabled={disabled} className="grid size-11 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50" onClick={()=>edit(entry)}><Pencil aria-hidden="true" className="size-4"/></button>}
-              {remove&&<button type="button" aria-label={"Xóa "+name} disabled={disabled} className="grid size-11 cursor-pointer place-items-center rounded-lg text-destructive hover:bg-destructive/10 disabled:opacity-50" onClick={()=>remove(entry)}><Trash2 aria-hidden="true" className="size-4"/></button>}
+              {edit&&(!entry.openingBalance||!lockedOpening)&&<button type="button" aria-label={"Sửa "+name} disabled={disabled} className="grid size-11 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50" onClick={()=>edit(entry)}><Pencil aria-hidden="true" className="size-4"/></button>}
+              {remove&&(!entry.openingBalance||!lockedOpening)&&<button type="button" aria-label={"Xóa "+name} disabled={disabled} className="grid size-11 cursor-pointer place-items-center rounded-lg text-destructive hover:bg-destructive/10 disabled:opacity-50" onClick={()=>remove(entry)}><Trash2 aria-hidden="true" className="size-4"/></button>}
             </div></td>}
           </tr>;
         })}

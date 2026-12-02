@@ -72,3 +72,54 @@ Production Chrome covered Copilot consent and reset, layouts at 390, 768 and 144
 - Lint, typecheck, 31 unit tests, production build and diff whitespace check passed. A local production build simulating Preview passed Chrome reviewer login, anonymous and unlisted denial, invalid payload and private-mode denial, a live Gemini synthetic savings answer (3,333,334 VND per month), and HTTP 429 backed by real Upstash.
 - Rechecked the existing public deployment returns 403 for disabled AI. Against hosted Supabase, a second account could neither read nor delete the first account's synthetic transaction or goal. Both test records were removed by the owner.
 - The reviewer code is local. Pending authorized Git push and protected Preview setup, named reviewer invitation, live Vercel Preview Gemini and quota checks, and Production confirmation and password-recovery email checks using an accessible QA inbox.
+
+## Phase 6.1 public MVP checkpoint
+
+- Added optional Google OAuth to login and signup using the existing account PKCE callback and fixed redirects. Email/password, confirmation and recovery entry points remain in place. Control rollout with `FINPILOT_GOOGLE_AUTH_ENABLED`.
+- Added a Production AI eligibility gate using Supabase server identity, confirmed email, trusted adult-verification expiry, Vietnam, explicit consent and fixed presets. Production always denies provider use pending approval and has no dependency on reviewer UIDs. The protected reviewer Preview remains the internal fallback.
+- Lint, typecheck, 32 unit tests, production build and diff check passed. Local production Chrome checked 390/768/1440 px on the landing, auth and main finance routes, Google PKCE initiation, fixed error redirect, hosted Supabase email login/reload/logout and direct public AI denial with and without a session. Existing verified two-account RLS and real Upstash results are unchanged.
+- Pending Google Cloud and Supabase provider setup, end-to-end Google consent and callback, production email link tests, approved age verification and provider decision. The changes are local on `codex/public-mvp`. Production and the reviewer branch were not changed.
+
+## Phase 6.2 Cloudflare integration checkpoint
+
+- Added the server-only Workers AI adapter for the public Production domain. It accepts seven fixed synthetic questions, publishes the eight existing tool declarations, validates returned tool arguments against each scenario and renders Vietnamese deterministic evidence. Cloudflare receives no ledger data or user identifiers. Production account mode is denied. Gemini Preview remains separate.
+- Lint, typecheck, 34 tests, production build and diff checks passed. Local production Chrome with hosted Supabase verified email login, the public finance routes at 390 px and direct AI denial for anonymous, unverified and account-mode requests. The synthetic tool fixture calculated 3,333,334 VND/month. Live Upstash admitted exactly 3 of 8 test processes. Hosted account isolation was verified in the prior Phase 6 check.
+- Pending a scoped Cloudflare token in the local ignored environment or authorized equivalent access, real inference/permissions and eligible account acceptance on the new deployment. Public activation and deployment remain pending. No credentials or project plans were changed.
+
+## Phase 6.3 live QA checkpoint
+
+- The local Cloudflare user token verifies as active (HTTP 200). Model discovery and all eight live inference probes returned HTTP 401, Cloudflare code 10000, before model execution. Live function calling, Vietnamese output, and actual Neurons remain unverified.
+- In Cloudflare, match the Account ID to the Workers AI account and use the Workers AI API token template or grant Workers AI Read and Edit for that specific account. Replace the local values privately and repeat the probes. Keep the Workers Free plan and public AI off.
+- The verified-adult gate remains a FinPilot release rule. Published Cloudflare and model terms reviewed did not identify mandatory manual age verification of every end user. Self-service still needs a documented review of the applicable child and account data rules in Vietnam. Email confirmation alone does not establish age.
+- Financial QA runs independently of Cloudflare. Forecast preserves the historical balance, excludes qualifying one-off expenses from the projected daily run rate, and uses typical observed recurring amounts with scheduled overrides. Regression coverage includes the 12 million VND tuition case.
+- Dashboard, goals, service and Copilot now derive goal capacity and shortfall risk from the same forecast. New demo sessions show a labeled opening balance, distinct savings outcomes and contrasting purchase decisions. Existing demo data is preserved. Dashboard insights include next-step links.
+- Production build and 40 regression tests passed. Chrome at 390, 768 and 1440 px verified all forecast horizons, persistence after reload, contrasting goal outcomes and an alternative purchase date. No browser errors were observed in these flows.
+- Cloudflare token rotation resolved the account-scoped 401/10000. Live testing verified eight tool contracts across targeted calls and a genuine Vietnamese response. The current seven-preset adapter payload passed only one preset in the live replay. An experimental request with one schema scoped to each preset passed all seven. Adapter adoption and eligible end-to-end verification are pending. Public AI stays disabled.
+- Still pending safe free-text support, the separate quick-entry and mobile usability backlog, and security-header review.
+
+## Phase 6.4 release candidate
+
+- Cloudflare now receives one constrained tool schema per fixed question. The server requires exactly one matching tool call and calculates all evidence locally. Public free text remains disabled; unsupported questions direct eligible users to the presets or simulator.
+- Final live payload replay passed 7/7 with 27.76 measured Neurons. The eight financial tools remain available to the engine, and three are outside the seven public presets. Earlier direct provider QA covered those additional tools. Hosted Upstash exercised both per-user and shared limits with short-lived isolated keys.
+- Payday forecasts cover 31-day gaps and the purchase question explicitly uses tomorrow. Regression coverage preserves one-off tuition accounting, opening balance persistence, goal feasibility, and alternative purchase timing. Transaction amount previews accept Vietnamese shorthand. Mobile filters collapse by default. Baseline security headers protect framing, referrers, MIME sniffing and selected CSP directives.
+- Lint, typecheck, all 43 tests and production build passed. Chrome at 390, 768 and 1440 px verified demo transaction entry, VND previews, filter layout, the forecast, security response headers and HTTP 403 from the disabled Copilot endpoint. No console errors occurred on the tested finance pages.
+- Local production-build HTTP QA passed all seven presets using synthetic Supabase, Upstash and Cloudflare responses. Rejected anonymous, unverified, self-declared, cross-origin, non-Vietnam, missing-consent and personal-ledger requests before quota or inference. Extra birth-date fields and arbitrary text were rejected. Verified upstream timeout, malformed output, quota and unavailable responses, plus outbound data minimization. Live authenticated QA still requires an approved source of eligibility claims. Public and personal AI stay off.
+- Added mobile bottom navigation and quick entry using the existing transaction form. Chrome verified layouts at 320, 390, 768 and 1440 px, demo saves across reload, Escape and focus restoration, and clearing a draft when the synthetic account changes. The four baseline security headers passed on nine routes. Chrome blocked framing and cross-origin base URLs. Public free text remains deferred while the eligible synthetic preset release is blocked.
+
+### Eligibility decision review
+
+- The December 2, 2026 review found an unresolved legal basis for self-service. Article 60(1) of Decree 330/2026/NĐ-CP calls for an age-verification procedure before processing children's personal data and addresses legal-representative consent. The reviewed texts neither specify manual review nor establish that email verification and account-linked self-declared birth dates satisfy the requirement. See the [release decision and sources](RELEASE.md#phase-64-release-candidate).
+- Regression tests keep DOB and client eligibility fields out of the Copilot payload and reject self-declaration or user-editable metadata as authorization. Do not remove the current server-side gate or enable the public flag.
+
+### QA Engineering và quyết định trước hạn nộp
+
+- P0-1 qua kiểm thử hồi quy đúng kịch bản báo cáo. Số dư ban đầu 6.500.000 ₫; dự báo nhận hai luồng hằng tháng, loại học phí ghi nhận một lần khỏi chi phí theo ngày, giữ số dư dương và dự kiến lương ngày 01/01/2027. Máy tính tìm được ngày dời khoản mua tới 01/01. Giao dịch có thể đánh dấu hằng tháng/một lần. Lịch sử ngắn được ghi độ tin cậy thấp.
+- P0-2 dùng Cloudflare thật trong luồng demo giới hạn, gồm câu hỏi mua hàng bằng tiếng Việt trên dữ liệu giả lập. Xem [quy trình demo](RELEASE.md#quy-trình-demo-cloudflare-tại-chỗ) và [quyết định độ tuổi](ELIGIBILITY.md). Copilot công khai và AI sổ cá nhân vẫn tắt. Tài khoản hiện có không được tự cấp quyền.
+- P1-1 đến P1-4 có thay đổi cục bộ. Ô tiền nhận định dạng Việt Nam và viết tắt, mục tiêu mới không nhận ngày quá khứ, sổ tài khoản chuyển khách chưa đăng nhập về trang đăng nhập, và tổng quan hướng dẫn nhập số dư, khoản định kỳ, khoản chi đầu tiên. Đã kiểm tra giao dịch mẫu, đăng nhập trình duyệt và bố cục 375/768/1440 px. Migration thêm metadata dự báo đã qua kiểm tra PostgreSQL cục bộ, chưa áp dụng lên Supabase thật.
+- P1-5 mới cấu hình vùng Vercel Singapore; sổ vẫn tải qua yêu cầu sau khi giao diện khởi tạo. Chưa đo được mục tiêu tải dưới một giây từ Việt Nam, chưa kiểm tra lại email xác nhận/khôi phục trên môi trường triển khai. Giữ nguyên dữ liệu tài khoản kiểm thử trong báo cáo.
+
+## Phase 6.5 nộp bài
+
+- Đóng băng tính năng. Xem [runbook](SUBMISSION.md) cho quyết định reviewer, thứ tự phát hành, cấu hình, migration/backup/rollback và kiểm tra đích. [Bảng QA](QA-AUDIT.md) đối chiếu DOCX theo từng hạng mục.
+- 48/48 unit test, lint, typecheck và production build đạt. Kiểm tra Chrome 375/768/1440 px, endpoint khách và headers cục bộ đạt trong phạm vi ghi ở bảng QA. Dữ liệu hero dương còn hai tháng trống. Kết quả 8/8 live Phase 6.4 áp dụng Cloudflare localhost với Supabase và Upstash thật.
+- Chưa có phép push, deploy hoặc thay đổi Supabase hosted. Bản reviewer online cần xác nhận pháp lý/nhà cung cấp, cơ chế gửi quyền được ban tổ chức chấp nhận và smoke test đúng môi trường. Bản tài chính mẫu tách riêng có thể chuẩn bị mà không cần migration.

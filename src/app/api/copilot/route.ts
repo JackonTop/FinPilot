@@ -2,13 +2,16 @@ import {createHash} from "node:crypto";
 import {NextResponse,type NextRequest} from "next/server";
 import {makeDemoLedger} from "@/lib/finance/demo";
 import {makeDemoGoals} from "@/lib/finance/demo-goals";
+import {shiftDay} from "@/lib/finance/predictive";
 import {vietnamToday} from "@/lib/finance/transactions";
 import {loadAccountLedger} from "@/lib/supabase/ledger";
 import {manageGoals} from "@/app/goal-actions";
 import {reserveChat} from "@/lib/copilot/limits";
 import {answerWithGemini,CopilotFailure,personalCopilotEnabled} from "@/lib/copilot/gemini";
 import {LimitUnavailable} from "@/lib/copilot/shared-limit";
-import {eligibleForCopilot,parseDemoQuestion} from "@/lib/copilot/release";
+import {cloudflareReviewRequested,demoQuestions,eligibleForCopilot,eligibleForPublicCopilot,isLocalCloudflareReview,parseDemoQuestion,parseReviewPurchase} from "@/lib/copilot/release";
+import {createSupabaseServerClient} from "@/lib/supabase/server";
+import {answerWithCloudflare,cloudflareConfigured,publicCopilotEnabled} from "@/lib/copilot/cloudflare";
 import {getDemoReviewer} from "@/lib/copilot/reviewer";
 import {parseChat,type CopilotContext} from "@/lib/copilot/tools";
 
@@ -38,6 +41,46 @@ async function readBody(request:NextRequest):Promise<unknown>{
 export async function POST(request:NextRequest){
   if(request.headers.get("origin")!==request.nextUrl.origin||!request.headers.get("content-type")?.startsWith("application/json"))return reply({error:invalid},403);
   const vercel=process.env.VERCEL==="1";
+  const review=cloudflareReviewRequested(process.env);
+  if(review||(vercel&&process.env.VERCEL_ENV==="production")){
+    const enabled=review?isLocalCloudflareReview(request.nextUrl.host,process.env)&&cloudflareConfigured():publicCopilotEnabled();
+    if(!enabled)return reply({error:"Copilot chưa được bật cho môi trường này."},403);
+    const body=await readBody(request).catch(()=>null) as Record<string,unknown>|null;
+    if(body?.mode!=="demo"||body?.adult!==true||body?.consent!==true){
+      return reply({error:"Copilot công khai chưa khả dụng."},403);
+    }
+    try{
+      let owner: string | null = null;
+      if(review){
+        owner=await getDemoReviewer(process.env.FINPILOT_CLOUDFLARE_REVIEWER_IDS);
+      }else{
+        const auth=await createSupabaseServerClient();
+        const identity=await auth?.auth.getUser();
+        if(identity&&!identity.error&&eligibleForPublicCopilot(identity.data.user,body.consent,request.headers.get("x-vercel-ip-country"))){
+          owner=identity.data.user.id;
+        }
+      }
+      if(!owner)return reply({error:"Tài khoản chưa đủ điều kiện dùng Copilot."},403);
+
+      const asOf=vietnamToday();
+      const purchase=review?parseReviewPurchase(body):null;
+      if(purchase?.date&&(purchase.date<=asOf||purchase.date>shiftDay(asOf,60))){
+        return reply({error:"Chọn ngày mua từ ngày mai đến 60 ngày tới."},400);
+      }
+      const question=purchase?demoQuestions[0]:parseDemoQuestion(body);
+      if(!question)return reply({error:"Hãy chọn câu hỏi mẫu hoặc dùng công cụ mô phỏng."},400);
+      return reply(await answerWithCloudflare(question,owner,asOf,request.signal,purchase??undefined));
+    }catch(error){
+      if(error instanceof CopilotFailure){
+        if(error.kind==="quota")return reply({error:limitError},429);
+        if(error.kind==="timeout")return reply({error:"Trợ lý phản hồi quá lâu. Vui lòng thử lại."},504);
+        if(error.kind==="invalidReply")return reply({error:"Chưa xác minh được câu trả lời từ công cụ tài chính."},502);
+      }
+      if(error instanceof LimitUnavailable)return reply({error:"Chưa kiểm tra được giới hạn lượt gọi. Vui lòng thử lại sau."},503);
+      return reply({error:"Trợ lý tạm thời không khả dụng. Vui lòng thử lại sau."},503);
+    }
+  }
+
   const local=!vercel&&(process.env.NODE_ENV==="development"||
     (process.env.FINPILOT_PREVIEW==="1"&&["localhost","127.0.0.1","[::1]"].includes(request.nextUrl.hostname)));
   if(!local&&(!vercel||process.env.VERCEL_ENV!=="preview"||process.env.GEMINI_HOSTED_DEMO_APPROVED!=="true")){
@@ -46,7 +89,7 @@ export async function POST(request:NextRequest){
   const ip=process.env.VERCEL==="1"?request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim():null;
   const scope=createHash("sha256").update(ip?.slice(0,80)||"shared-local").digest("hex");
   try{
-    const reviewer=vercel?await getDemoReviewer():null;
+    const reviewer=vercel?await getDemoReviewer(process.env.GEMINI_DEMO_REVIEWER_IDS):null;
     if(vercel&&!reviewer)return reply({error:"Copilot mẫu chỉ dành cho giám khảo đã được cấp quyền. Hãy đăng nhập bằng tài khoản được mời."},403);
     if(!(await reserveChat("network:"+scope,request.signal)))return reply({error:limitError},429);
     const body=await readBody(request).catch(()=>null);

@@ -8,17 +8,17 @@ import {useLedger} from "./ledger-provider";
 import {fieldStyle,primaryAction,secondaryAction} from "./styles";
 import type {ChatTurn,Evidence} from "@/lib/copilot/tools";
 
-import {demoQuestions as suggestions} from "@/lib/copilot/release";
+import {demoQuestions as suggestions,parseReviewPurchaseQuestion} from "@/lib/copilot/release";
 
-export function CopilotChat({personalEnabled,configured,reviewerRestricted,regionRestricted}:{personalEnabled:boolean;configured:boolean;reviewerRestricted:boolean;regionRestricted:boolean}){
+export function CopilotChat({personalEnabled,configured,reviewerRestricted,regionRestricted,usesCloudflare,publicRestricted,reviewPurchase}:{personalEnabled:boolean;configured:boolean;reviewerRestricted:boolean;regionRestricted:boolean;usesCloudflare?:boolean;publicRestricted?:boolean;reviewPurchase?:boolean}){
   const ledger=useLedger();
   const owner=ledger.mode==="account"?ledger.ownerId:undefined;
-  return <Chat key={owner??"demo"} personalAvailable={Boolean(owner)&&personalEnabled} owner={owner} configured={configured} reviewerRestricted={reviewerRestricted} regionRestricted={regionRestricted}/>;
+  return <Chat key={owner??"demo"} personalAvailable={Boolean(owner)&&personalEnabled} owner={owner} configured={configured} reviewerRestricted={reviewerRestricted} regionRestricted={regionRestricted} usesCloudflare={usesCloudflare} publicRestricted={publicRestricted} reviewPurchase={reviewPurchase}/>;
 }
 
 type Answer={text:string;evidence:Evidence[]};
 type Message={question:string;answer:Answer};
-function Chat({personalAvailable,owner,configured,reviewerRestricted,regionRestricted}:{personalAvailable:boolean;owner?:string;configured:boolean;reviewerRestricted:boolean;regionRestricted:boolean}){
+function Chat({personalAvailable,owner,configured,reviewerRestricted,regionRestricted,usesCloudflare,publicRestricted,reviewPurchase}:{personalAvailable:boolean;owner?:string;configured:boolean;reviewerRestricted:boolean;regionRestricted:boolean;usesCloudflare?:boolean;publicRestricted?:boolean;reviewPurchase?:boolean}){
   const [scope,setScope]=useState<"demo"|"account">("demo");
   const [adult,setAdult]=useState(false);
   const [consent,setConsent]=useState(false);
@@ -38,6 +38,12 @@ function Chat({personalAvailable,owner,configured,reviewerRestricted,regionRestr
     event.preventDefault();
     const text=question.trim();
     if(inFlight.current||!configured||!consent||!adult||!text)return;
+    const preset=suggestions.findIndex(value=>value===text);
+    const purchase=reviewPurchase&&preset===-1?parseReviewPurchaseQuestion(text):null;
+    if(scope==="demo"&&preset===-1&&!purchase){
+      setError("Hãy chọn câu hỏi mẫu hoặc nhập một khoản mua giả định có số tiền và ngày mua theo dạng ngày/tháng/năm.");
+      return;
+    }
     const turns:ChatTurn[]=[...messages.slice(-4).map(m=>({role:"user" as const,text:m.question})),{role:"user",text}];
     setError("");setPending(true);inFlight.current=true;
     const controller=new AbortController();
@@ -45,7 +51,7 @@ function Chat({personalAvailable,owner,configured,reviewerRestricted,regionRestr
     try{
       const response=await fetch("/api/copilot",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({mode:scope,adult,consent:true,...(scope==="account"?{expectedOwner:owner,turns}:{preset:suggestions.findIndex(value=>value===text)})}),
+        body:JSON.stringify({mode:scope,adult,consent:true,...(scope==="account"?{expectedOwner:owner,turns}:purchase?{purchase}:{preset})}),
         signal:AbortSignal.any([controller.signal,AbortSignal.timeout(52_000)]),
       });
       const result=await response.json();
@@ -77,19 +83,19 @@ function Chat({personalAvailable,owner,configured,reviewerRestricted,regionRestr
         </label>}
         <p className="text-sm text-muted-foreground">
           {scope==="demo"
-            ?"Gemini nhận câu hỏi mẫu có sẵn và dữ liệu giả lập. Các thay đổi trong sổ mẫu giữ riêng trong FinPilot."
+            ?(usesCloudflare?"Cloudflare chỉ nhận nội dung mẫu và khai báo công cụ. FinPilot tính kết quả trên sổ giả lập. Số tiền và ngày bạn nhập chỉ dùng để mô phỏng trong FinPilot.":"Gemini nhận câu hỏi mẫu và dữ liệu giả lập. Các thay đổi trong sổ mẫu giữ riêng trong FinPilot.")
             :"Gemini nhận câu hỏi và tên công cụ để chọn kết quả. FinPilot tính và hiển thị số liệu của sổ cá nhân trong ứng dụng."}
         </p>
-        {owner&&!personalAvailable&&<p className="text-sm text-muted-foreground">Phân tích sổ cá nhân qua Gemini chưa được bật cho môi trường này.</p>}
+        {owner&&!personalAvailable&&<p className="text-sm text-muted-foreground">Phân tích sổ cá nhân bằng AI chưa được bật.</p>}
         <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={adult} disabled={pending} onChange={e=>setAdult(e.target.checked)} className="mt-1 accent-primary"/> Tôi xác nhận đã đủ 18 tuổi.</label>
         <label className="flex min-h-11 items-start gap-2 text-sm">
           <input type="checkbox" checked={consent} disabled={pending} onChange={e=>setConsent(e.target.checked)} className="mt-1 accent-primary"/>
-          <span>Tôi đồng ý gửi câu hỏi{scope==="account"?" bằng cấu hình dành cho sổ cá nhân":""} đến Google Gemini. Tôi sẽ tránh nhập dữ liệu nhạy cảm.</span>
+          <span>Tôi đồng ý cho FinPilot gửi {usesCloudflare?"nội dung mẫu đến Cloudflare Workers AI":"câu hỏi đến Google Gemini"}. Tôi sẽ tránh nhập dữ liệu nhạy cảm.</span>
         </label>
       </Card>
       </aside>
       <div className="flex min-w-0 flex-col gap-4 xl:col-start-1 xl:row-start-1">
-      {!configured&&<p role="alert" className="rounded-xl border bg-card p-4 text-sm text-destructive">{reviewerRestricted?<>Copilot mẫu chỉ mở cho giám khảo được mời. <Link className="underline" href="/login">Đăng nhập tài khoản giám khảo</Link>.</>:regionRestricted?"Copilot mẫu chỉ khả dụng tại Việt Nam.":"Gemini chưa được bật cho môi trường này."}</p>}
+      {!configured&&<p role="alert" className="rounded-xl border bg-card p-4 text-sm text-destructive">{publicRestricted?<>Copilot mẫu yêu cầu tài khoản đủ điều kiện. <Link className="underline" href="/login">Đăng nhập</Link>.</>:reviewerRestricted?<>Copilot mẫu chỉ mở cho giám khảo được mời. <Link className="underline" href="/login">Đăng nhập tài khoản giám khảo</Link>.</>:regionRestricted?"Copilot mẫu chỉ khả dụng tại Việt Nam.":"Copilot chưa được bật cho môi trường này."}</p>}
       <div className="space-y-3" aria-live="polite">
         {messages.map((message,i)=><article key={i} className="space-y-2">
           <p className="ml-auto max-w-xl whitespace-pre-wrap break-words rounded-xl bg-accent p-4 text-sm text-accent-foreground"><strong>Bạn</strong><br/>{message.question}</p>
@@ -109,10 +115,10 @@ function Chat({personalAvailable,owner,configured,reviewerRestricted,regionRestr
       <Card className="p-4 sm:p-5">
         <form onSubmit={submit} className="space-y-3">
           <label className="block text-sm font-medium">Câu hỏi của bạn
-            {scope==="demo"?<select id="copilot-question" className={fieldStyle} value={question} disabled={pending} onChange={e=>setQuestion(e.target.value)} required>
+            {scope==="demo"&&!reviewPurchase?<select id="copilot-question" className={fieldStyle} value={question} disabled={pending} onChange={e=>setQuestion(e.target.value)} required>
               <option value="">Chọn câu hỏi mẫu</option>
               {suggestions.map(value=><option key={value} value={value}>{value}</option>)}
-            </select>:<textarea id="copilot-question" className={fieldStyle} rows={2} value={question} maxLength={700} disabled={pending} onChange={e=>setQuestion(e.target.value)} required/>}
+            </select>:<textarea id="copilot-question" className={fieldStyle} rows={2} value={question} maxLength={reviewPurchase?160:700} placeholder={reviewPurchase?"Ví dụ: Ngày mai mua tai nghe 500k được không?":undefined} disabled={pending} onChange={e=>setQuestion(e.target.value)} required/>}
           </label>
           <div className="flex flex-wrap gap-2">
             <button className={primaryAction} type="submit" disabled={!consent||!adult||!question.trim()||pending||!configured}>Gửi câu hỏi <Send aria-hidden="true" className="size-4"/></button>

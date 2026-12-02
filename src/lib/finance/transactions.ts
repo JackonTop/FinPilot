@@ -11,7 +11,10 @@ export const categories = {
 
 export type Direction = keyof typeof categories;
 export type Category = keyof typeof categories.income | keyof typeof categories.expense;
+export type TransactionFrequency = "monthly" | "oneOff";
 export type TransactionInput = {
+  frequency?: TransactionFrequency;
+  openingBalance?: true;
   direction: Direction;
   amountVnd: number;
   date: string;
@@ -32,6 +35,25 @@ export const maxVnd = 1_000_000_000_000;
 export const formatVnd = new Intl.NumberFormat("vi-VN", {
   style: "currency", currency: "VND", maximumFractionDigits: 0,
 }).format;
+
+export function parseTransactionAmount(input: unknown): number | null {
+  if (typeof input !== "string") return null;
+  const value = input.trim().toLowerCase();
+  let amount: number;
+  if (/^\d{1,13}$/.test(value)) {
+    amount = Number(value);
+  } else if (/^(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)\s*₫?$/.test(value)) {
+    amount = Number(value.replace(/[.\s₫]/g, ""));
+  } else {
+    const parts = /^(\d{1,13})(?:[.,](\d{1,6}))?\s*(k|tr)$/.exec(value);
+    if (!parts) return null;
+    const [, whole, fraction = "", suffix] = parts;
+    const scale = suffix === "k" ? 3 : 6;
+    if (fraction.length > scale) return null;
+    amount = Number(whole + fraction.padEnd(scale, "0"));
+  }
+  return Number.isSafeInteger(amount) && amount >= 1 && amount <= maxVnd ? amount : null;
+}
 
 const dayFormatter = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit",
@@ -54,7 +76,7 @@ export function formatDate(value: string) {
 
 export function validateTransaction(input: unknown): Result<TransactionInput> {
   if (!input || typeof input !== "object") return { ok: false, error: "Dữ liệu giao dịch không hợp lệ." };
-  const { direction, amountVnd, date, category, description } = input as Record<string, unknown>;
+  const { direction, amountVnd, date, category, description, frequency, openingBalance } = input as Record<string, unknown>;
   if (direction !== "income" && direction !== "expense") return { ok: false, error: "Chọn khoản thu hoặc khoản chi." };
   if (typeof amountVnd !== "number" || !Number.isSafeInteger(amountVnd) || amountVnd < 1 || amountVnd > maxVnd) {
     return { ok: false, error: "Số tiền phải là số nguyên từ 1 đến 1.000.000.000.000 ₫." };
@@ -66,7 +88,15 @@ export function validateTransaction(input: unknown): Result<TransactionInput> {
   if (typeof description !== "string" || [...description].length > 240 || description.includes("\u0000")) {
     return { ok: false, error: "Nội dung giao dịch phải có tối đa 240 ký tự hợp lệ." };
   }
-  return { ok: true, data: { direction, amountVnd, date, category: category as Category, description: description.trim() } };
+  if (frequency != null && frequency !== "monthly" && frequency !== "oneOff") {
+    return { ok: false, error: "Chọn cách giao dịch xuất hiện trong dự báo." };
+  }
+  if (openingBalance != null && (openingBalance !== true || direction !== "income" || category !== "other_income" || frequency != null)) {
+    return { ok: false, error: "Số dư đầu kỳ phải là khoản thu không lặp." };
+  }
+  return { ok: true, data: { direction, amountVnd, date, category: category as Category, description: description.trim(),
+    ...(frequency ? { frequency } : {}), ...(openingBalance ? { openingBalance } : {}),
+  } };
 }
 
 function normalizeSearch(value: string) {

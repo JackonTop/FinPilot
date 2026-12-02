@@ -1,7 +1,7 @@
 import type {FunctionDeclaration} from "@google/genai";
 import {createReadOnlyFinancialService} from "../finance/service";
 import {alignedMonths,analyzeSpending,detectBehavior} from "../finance/intelligence";
-import {calculateSavingsPlan,horizons,monthlyRecurringPatterns,monthlySavingsCapacity,shiftDay,shiftMonth,type Horizon,type SavingsGoal} from "../finance/predictive";
+import {calculateSavingsPlan,horizons,monthlyRecurringPatterns,savingsPlanningContext,shiftDay,shiftMonth,type Horizon,type SavingsGoal} from "../finance/predictive";
 import {categoryLabels,categories,formatDate,formatVnd,isDate,maxVnd,type Category,type Transaction} from "../finance/transactions";
 
 export type CopilotContext={entries:Transaction[];goals:SavingsGoal[]|(()=>Promise<{ok:true;data:SavingsGoal[]}|{ok:false;error:string}>);asOf:string;private?:boolean};
@@ -244,12 +244,13 @@ export async function executeTool(context:CopilotContext,name:string,args:unknow
       case "getSavingsGoals":{
         const result=await service.getSavingsGoals();
         if(!result.ok)return null;
-        const capacity=monthlySavingsCapacity(entries,asOf);
+        const {capacityVnd:capacity,forecast}=savingsPlanningContext(entries,asOf);
         const facts= result.data.slice(0,5).flatMap((goal,i)=>{
-          const plan=calculateSavingsPlan(goal,asOf,capacity);
+          const plan=calculateSavingsPlan(goal,asOf,capacity,forecast);
           return [
             note("Mục tiêu "+(i+1)+" · đến "+formatDate(goal.targetDate),formatVnd(goal.savedVnd)+" / "+formatVnd(goal.targetVnd)),
             metric("Cần tiết kiệm mỗi tháng · Mục tiêu "+(i+1),plan.requiredMonthlyVnd),
+            ...(plan.cashRiskDate?[note("Nguy cơ thiếu tiền · Mục tiêu "+(i+1),formatDate(plan.cashRiskDate))]:[]),
             ...(capacity===null?[]:[metric("Mức cần tăng mỗi tháng · Mục tiêu "+(i+1),Math.max(0,plan.requiredMonthlyVnd-capacity))]),
           ];
         });
@@ -270,6 +271,7 @@ export async function executeTool(context:CopilotContext,name:string,args:unknow
           metric("Mục tiêu",target),metric("Còn phải dành",s.remainingVnd),metric("Cần tiết kiệm mỗi tháng",s.requiredMonthlyVnd),
           ...(s.capacityVnd===null?[]:[metric("Khả năng tiết kiệm ước tính mỗi tháng",s.capacityVnd),metric("Mức cần tăng mỗi tháng",Math.max(0,s.requiredMonthlyVnd-s.capacityVnd))]),
           note("Dự kiến hoàn thành",s.estimate?formatDate(s.estimate):"Chưa ước tính được"),
+          ...(s.cashRiskDate?[note("Ngày có nguy cơ thiếu tiền",formatDate(s.cashRiskDate))]:[]),
           note("Khả năng đạt hạn",s.feasible===null?"Chưa đủ lịch sử":s.feasible?"Có thể theo dữ liệu hiện tại":"Khó đạt theo dữ liệu hiện tại"),
         ]);
       }

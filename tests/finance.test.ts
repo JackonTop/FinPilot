@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getFinancialSummary, getMonthlyCashFlow, getSpendingByCategory } from "../src/lib/finance/calculations";
-import { filterTransactions, validateTransaction, vietnamToday, type Transaction } from "../src/lib/finance/transactions";
+import { filterTransactions, parseTransactionAmount, validateTransaction, vietnamToday, type Transaction } from "../src/lib/finance/transactions";
 import { makeDemoLedger } from "../src/lib/finance/demo";
+
+test("Vietnamese transaction shorthand normalizes exact whole VND and rejects ambiguous amounts", () => {
+  for (const [input, expected] of [["45k", 45_000], ["1tr", 1_000_000], ["1.5tr", 1_500_000], [" 1,5TR ", 1_500_000], ["45000", 45_000], ["1.500", 1_500], ["8.000.000 ₫", 8_000_000], ["8 000 000", 8_000_000]] as const) {
+    assert.equal(parseTransactionAmount(input), expected);
+  }
+  for (const input of ["8.00.000", "1,5", "-45k", "1.0001k", "0", "1e3", "2000000tr", "0.0000001tr"]) {
+    assert.equal(parseTransactionAmount(input), null);
+  }
+});
 
 const row = (date: string, amountVnd: number, direction: Transaction["direction"], category: Transaction["category"] = direction === "income" ? "salary" : "food"): Transaction => ({
   id: date, date, amountVnd, direction, category, description: "Cà phê",

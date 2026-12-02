@@ -4,7 +4,7 @@ import { Brand } from "@/components/ui/brand";
 import { primaryAction, secondaryAction } from "@/components/workspace/styles";
 import { getFinancialSummary, getMonthlyCashFlow } from "@/lib/finance/calculations";
 import { makeDemoLedger } from "@/lib/finance/demo";
-import { calculateSavingsPlan, monthlySavingsCapacity, shiftMonth } from "@/lib/finance/predictive";
+import { calculateSavingsPlan, savingsPlanningContext, shiftMonth } from "@/lib/finance/predictive";
 import { categoryLabels, formatDate, formatVnd, vietnamToday } from "@/lib/finance/transactions";
 import { ForecastPreview, PurchasePreview } from "./landing-interactive";
 import "./landing.css";
@@ -58,7 +58,7 @@ const questions = [
   ["Bản mẫu có xuất hiện trong sổ cá nhân không?", "Giao dịch và mục tiêu mẫu được lưu riêng trong trình duyệt. Khi bạn đăng nhập, sổ cá nhân hiển thị dữ liệu của tài khoản đó."],
   ["FinPilot có kết nối ngân hàng hay chuyển tiền không?", "Hiện bạn ghi giao dịch vào sổ. Mô phỏng khoản mua chỉ tính tác động lên dự báo và không thực hiện giao dịch."],
   ["Dự báo được tính như thế nào?", "FinPilot dùng số dư đã ghi nhận, lịch sử chi tiêu và các khoản định kỳ nhận diện được. Dự báo là ước tính và có thể thay đổi khi bạn cập nhật sổ."],
-  ["Copilot nhận những dữ liệu nào?", "Ở chế độ hiện tại, Copilot dùng bộ dữ liệu giả lập cố định. Câu hỏi được gửi đến Google Gemini sau khi bạn đồng ý. Hãy tránh nhập thông tin nhạy cảm."],
+  ["Copilot nhận những dữ liệu nào?", "Copilot đang được đánh giá trong buổi trình diễn giới hạn với dữ liệu giả lập. Sổ cá nhân không tham gia buổi trình diễn."],
 ];
 
 export function LandingPage() {
@@ -66,7 +66,8 @@ export function LandingPage() {
   const entries = makeDemoLedger(today);
   const recent = [...entries].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
   const goal = { name: "Quỹ học tập", targetVnd: 10_000_000, savedVnd: 0, targetDate: shiftMonth(today, 3) };
-  const plan = calculateSavingsPlan(goal, today, monthlySavingsCapacity(entries, today));
+  const {capacityVnd,forecast}=savingsPlanningContext(entries,today);
+  const plan = calculateSavingsPlan(goal,today,capacityVnd,forecast);
   return <div className="marketing">
     <ProductNav/>
     <main id="marketing-main">
@@ -96,8 +97,8 @@ export function LandingPage() {
       <section id="copilot" className="marketing-feature-band">
         <div className="marketing-wrap marketing-split marketing-band">
           <div><p className="marketing-kicker"><Sparkles aria-hidden="true" size={17}/> FinPilot Copilot</p><h2>Từ một câu hỏi đến những con số có căn cứ.</h2>
-            <p className="marketing-intro">Hỏi bằng tiếng Việt về khoản chi, kỳ lương hoặc mục tiêu tiết kiệm. Copilot gọi công cụ tài chính của FinPilot để lấy số liệu rồi trình bày kết quả.</p>
-            <Link href="/copilot?mode=demo" className={primaryAction}>Thử hỏi Copilot <ArrowUpRight aria-hidden="true" size={17}/></Link>
+            <p className="marketing-intro">Trong buổi trình diễn giới hạn, Copilot dùng công cụ tài chính của FinPilot để giải thích số liệu giả lập bằng tiếng Việt. Bạn có thể tự thử công cụ mô phỏng khoản mua.</p>
+            <Link href="/simulator?mode=demo" className={primaryAction}>Thử mô phỏng khoản mua <ArrowUpRight aria-hidden="true" size={17}/></Link>
           </div>
           <div className="marketing-console marketing-chat">
             <div className="marketing-console-bar"><strong><Sparkles aria-hidden="true" size={17}/> Trợ lý tài chính AI</strong><span>Minh họa · Dữ liệu mẫu</span></div>
@@ -155,7 +156,7 @@ export function LandingPage() {
         <p className="marketing-kicker">Cách FinPilot hoạt động</p><h2>Bắt đầu từ một sổ thu chi.</h2>
         <ol>
           <li><ReceiptText aria-hidden="true"/><h3>Ghi lại thu nhập và khoản chi</h3><p>Thêm giao dịch, chọn danh mục và xem tổng quan theo kỳ.</p></li>
-          <li><Sparkles aria-hidden="true"/><h3>Hỏi Copilot trên bộ dữ liệu mẫu</h3><p>Bắt đầu bằng một câu hỏi thực tế để xem cách trợ lý dùng số liệu.</p></li>
+          <li><Sparkles aria-hidden="true"/><h3>Xem cách Copilot dùng dữ liệu mẫu</h3><p>Bản trình diễn giới hạn minh họa cách trợ lý dùng số liệu để giải thích một khoản mua.</p></li>
           <li><TrendingUp aria-hidden="true"/><h3>Thử một quyết định</h3><p>Đổi ngày mua, xem kỳ dự báo hoặc lập kế hoạch tiết kiệm.</p></li>
         </ol>
       </section>
@@ -165,7 +166,7 @@ export function LandingPage() {
           <div><p className="marketing-kicker"><ShieldCheck aria-hidden="true" size={17}/> Quyền riêng tư</p><h2>Bản mẫu và sổ cá nhân là hai không gian riêng.</h2></div>
           <dl>
             <div><dt><FlaskConical aria-hidden="true"/> Bản mẫu</dt><dd>Bạn có thể thử ngay. Thay đổi trong sổ mẫu lưu trên trình duyệt và không được nhập vào tài khoản.</dd></div>
-            <div><dt><LockKeyhole aria-hidden="true"/> Sổ cá nhân</dt><dd>Sổ chỉ mở với phiên đăng nhập hợp lệ. Copilot hiện xử lý câu hỏi bạn đồng ý gửi cùng ngữ cảnh giả lập. Xử lý sổ cá nhân bằng AI đang tắt.</dd></div>
+            <div><dt><LockKeyhole aria-hidden="true"/> Sổ cá nhân</dt><dd>Sổ chỉ mở với phiên đăng nhập hợp lệ. Buổi trình diễn Copilot dùng số liệu giả lập. Xử lý sổ cá nhân bằng AI đang tắt.</dd></div>
           </dl>
         </div>
       </section>

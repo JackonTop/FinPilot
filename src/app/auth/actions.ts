@@ -38,3 +38,18 @@ export async function signOut(): Promise<AuthState> {
     return { error: "Không thể đăng xuất. Vui lòng thử lại." };
   }
 }
+
+export async function continueWithGoogle() {
+  let destination = "/login?status=google";
+  if (process.env.FINPILOT_GOOGLE_AUTH_ENABLED === "true") {
+    try {
+      const client = await createSupabaseServerClient();
+      const result = await client?.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: authRedirect("google"), skipBrowserRedirect: true },
+      });
+      if (result && !result.error && result.data.url) destination = result.data.url;
+    } catch { /* Return a fixed, generic error route. */ }
+  }
+  redirect(destination);
+}

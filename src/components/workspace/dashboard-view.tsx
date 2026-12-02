@@ -4,12 +4,11 @@ import {ArrowDownLeft,ArrowUpRight,CalendarDays,ChartNoAxesCombined,Wallet} from
 import Link from "next/link";
 import {Card} from "@/components/ui/card";
 import {getFinancialSummary,getMonthlyCashFlow,getSpendingByCategory} from "@/lib/finance/calculations";
-import {shiftDay} from "@/lib/finance/predictive";
 import {filterTransactions,formatDate,formatVnd,vietnamToday,type Transaction} from "@/lib/finance/transactions";
 import {DemoEntry,LedgerStatus} from "./ledger-mode";
 import {ledgerHref,useLedger} from "./ledger-provider";
 import {SpendingCharts} from "./spending-charts";
-import {secondaryAction} from "./styles";
+import {primaryAction,secondaryAction} from "./styles";
 import {TransactionList} from "./transaction-list";
 import {FinancialInsights} from "./financial-insights";
 import {DashboardGoals} from "./dashboard-goals";
@@ -44,13 +43,11 @@ export function DashboardView(){
 function buildDashboard(entries:Transaction[],today:string){
   const period={from:today.slice(0,7)+"-01",through:today};
   const recordedSpending=getSpendingByCategory(entries,period);
-  const priorEnd=shiftDay(period.from,-1);
-  const usePrior=!recordedSpending.length;
   return {
-    spendingLabel:usePrior?"Tháng trước · "+priorEnd.slice(5,7)+"/"+priorEnd.slice(0,4):"Tháng này đến "+formatDate(today),
+    spendingLabel:"Tháng này đến "+formatDate(today),
     summary:getFinancialSummary(entries,period),
     monthly:getMonthlyCashFlow(entries,today),
-    spending:usePrior?getSpendingByCategory(entries,{from:priorEnd.slice(0,7)+"-01",through:priorEnd}):recordedSpending,
+    spending:recordedSpending,
     recent:filterTransactions(entries.filter(entry=>entry.date<=today)).slice(0,5),
   };
 }
@@ -63,7 +60,22 @@ function DashboardData({entries,today,owner}:{entries:Transaction[];today:string
   const {summary,monthly,spending,spendingLabel,recent}=data;
   const net=summary.incomeVnd-summary.expensesVnd;
 
+  const firstExpense=entries.some(entry=>entry.direction==="expense"&&entry.frequency!=="monthly");
+  const opening=entries.some(entry=>entry.openingBalance);
+  const monthlyIncome=entries.some(entry=>entry.direction==="income"&&entry.frequency==="monthly");
+  const monthlyBill=entries.some(entry=>entry.direction==="expense"&&entry.frequency==="monthly");
   return <div className="workspace-intro space-y-5">
+    {mode==="account"&&!firstExpense&&<Card className="space-y-3 p-5">
+      <h2 className="text-lg font-semibold">Bắt đầu ghi sổ</h2>
+      <ol className="list-decimal space-y-2 pl-5 text-sm">
+        <li>{opening?"Đã nhập số dư đầu kỳ":<Link className="min-h-11 inline-flex items-center text-primary underline" href="/transactions?mode=account&add=opening">Nhập số dư đầu kỳ</Link>}</li>
+        <li className="space-x-3">
+          {monthlyIncome?"Đã nhập thu nhập":<Link className="min-h-11 inline-flex items-center text-primary underline" href="/transactions?mode=account&add=income">Thêm thu nhập hằng tháng</Link>}
+          {monthlyBill?"Đã nhập hóa đơn":<Link className="min-h-11 inline-flex items-center text-primary underline" href="/transactions?mode=account&add=bill">Thêm hóa đơn hằng tháng</Link>}
+        </li>
+        <li><Link className={primaryAction} href="/transactions?mode=account&add=expense">Ghi khoản chi đầu tiên</Link></li>
+      </ol>
+    </Card>}
     <div className="grid gap-3 lg:grid-cols-[1.45fr_1fr]">
       <Card className="balance-panel">
         <h2 className="flex items-center gap-2 text-sm font-medium text-accent-foreground"><Wallet aria-hidden="true" className="size-4"/>Số dư ghi nhận</h2>

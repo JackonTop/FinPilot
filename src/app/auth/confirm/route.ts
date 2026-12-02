@@ -36,5 +36,5 @@ export async function GET(request:NextRequest){
       }
     }
   }catch{/* Keep provider details and credentials out of the URL. */}
-  return go(recovery?"/forgot-password?status=link":"/login?status=confirmation");
+  return go(recovery?"/forgot-password?status=link":params.get("purpose")==="google"?"/login?status=google":"/login?status=confirmation");
 }

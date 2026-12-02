@@ -54,7 +54,7 @@ export function PredictiveView({purchase=false}:{purchase?:boolean}) {
 }
 
 function Analysis({entries,purchase}:{entries:NonNullable<ReturnType<typeof useLedger>["entries"]>;purchase:boolean}) {
-  const [days,setDays]=useState<Horizon>(30);
+  const [days,setDays]=useState<Horizon>(purchase?60:30);
   const [draft,setDraft]=useState<Omit<PurchaseInput,"asOf"|"days">|null>(null);
   const [formError,setError]=useState("");
   const asOf=vietnamToday();
@@ -96,6 +96,7 @@ function Analysis({entries,purchase}:{entries:NonNullable<ReturnType<typeof useL
     </Card>
     {baseline?.status==="insufficient"&&<Card className="p-4 text-sm text-muted-foreground">Cần giao dịch trên ít nhất hai ngày khác nhau trong 90 ngày gần đây, với giao dịch sớm nhất cách hôm nay ít nhất 14 ngày.</Card>}
     {baseline?.status==="ready"&&<>
+      {baseline.lowConfidence&&<Card className="p-4 text-sm text-muted-foreground">Độ tin cậy thấp. Sổ có dưới 30 ngày lịch sử, hãy bổ sung giao dịch để đánh giá nguy cơ thiếu tiền.</Card>}
       <Card className="balance-panel min-w-0 space-y-2 text-sm">
         {simulation?.status==="ready"?<>
           <h2 className="text-lg font-semibold">{draft?.name}</h2>
@@ -105,20 +106,20 @@ function Analysis({entries,purchase}:{entries:NonNullable<ReturnType<typeof useL
           </dl>
           {draft&&<p className="text-muted-foreground">Giá mua {formatVnd(draft.amountVnd)} · Phí mỗi tháng {formatVnd(draft.monthlyExpenseVnd??0)}</p>}
           <p>Cuối kỳ thấp hơn dự báo cơ sở {formatVnd(simulation.horizonImpactVnd)}. Khả năng tiết kiệm giảm {formatVnd(simulation.monthlySavingsReductionVnd)} mỗi tháng do phí định kỳ.</p>
-          <Shortage date={simulation.shortageDate}/>
-          {simulation.shortageDate&&<p>{simulation.alternativeDate?"Ngày mua thay thế sớm nhất: "+formatDate(simulation.alternativeDate)+".":"Chưa tìm thấy ngày mua muộn hơn phù hợp trong kỳ."} Tiêu chí: số dư cuối ngày không âm trong kỳ và còn ít nhất 7 ngày để quan sát sau khi mua.</p>}
+          {(!baseline.lowConfidence||baseline.startingVnd<0)&&<Shortage date={baseline.lowConfidence?asOf:simulation.shortageDate}/> }
+          {!baseline.lowConfidence&&simulation.shortageDate&&<p>{simulation.alternativeDate?"Ngày mua thay thế sớm nhất: "+formatDate(simulation.alternativeDate)+".":"Chưa tìm thấy ngày mua muộn hơn phù hợp trong kỳ."} Tiêu chí: số dư cuối ngày không âm trong kỳ và còn ít nhất 7 ngày để quan sát sau khi mua.</p>}
         </>:<>
           <dl className="grid gap-4 sm:grid-cols-3">
             <ForecastMetric label="Số dư hiện tại" value={baseline.startingVnd}/>
             <ForecastMetric label="Số dư dự kiến cuối kỳ" value={baseline.points.at(-1)!.balanceVnd}/>
             <ForecastMetric label={"Mức thấp nhất · "+formatDate(baseline.lowest.date)} value={baseline.lowest.balanceVnd}/>
           </dl>
-          <Shortage date={baseline.shortageDate}/>
+          {(!baseline.lowConfidence||baseline.startingVnd<0)&&<Shortage date={baseline.shortageDate}/> }
         </>}
       </Card>
       <ForecastChart baseline={baseline.points} scenario={simulation?.status==="ready"?simulation.points:undefined}/>
       <Card className="p-4 text-sm text-muted-foreground sm:p-6"><h2 className="mb-2 font-semibold text-foreground">Giả định dự báo</h2>
-        <p>Ước tính chi tiêu không định kỳ {formatVnd(baseline.dailyExpenseVnd)}/ngày từ 30 ngày gần đây. Dự báo dùng giao dịch đã lên lịch và {baseline.recurringCount} mẫu lặp hằng tháng nhận diện từ lịch sử. Ngày chưa phát sinh giao dịch được tính là 0 cho mức bình quân. Thực tế có thể khác. {purchase?"Chi phí định kỳ bắt đầu vào ngày mua. Mô phỏng không ghi vào sổ.":""}</p>
+        <p>Ước tính chi tiêu không định kỳ {formatVnd(baseline.dailyExpenseVnd)}/ngày từ 30 ngày gần đây. Dự báo dùng giao dịch đã lên lịch và {baseline.recurringCount} khoản lặp hằng tháng đã đánh dấu hoặc suy ra từ lịch sử. {baseline.oneOffExpenseCount>0?`${baseline.oneOffExpenseCount} khoản chi một lần hoặc khoản bất thường đã được tính vào số dư hiện tại và được loại khỏi mức chi dự báo. `:""}Thực tế có thể khác. {purchase?"Chi phí định kỳ bắt đầu vào ngày mua. Mô phỏng không ghi vào sổ.":""}</p>
       </Card>
     </>}
   </div>;

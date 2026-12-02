@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { secondaryAction } from "@/components/workspace/styles";
 import { hasSupabaseConfiguration } from "@/lib/supabase/server";
+import { continueWithGoogle } from "@/app/auth/actions";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Tài khoản" };
@@ -19,7 +20,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {status === "confirmed" && <p role="status" className="text-sm text-primary">Email đã xác nhận. Bạn có thể đăng nhập.</p>}
         {status === "password-reset" && <p role="status" className="text-sm text-primary">Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.</p>}
         {status === "confirmation" && <p role="alert" className="text-sm text-destructive">Liên kết xác nhận không còn hợp lệ hoặc không sử dụng được.</p>}
+        {status === "google" && <p role="alert" className="text-sm text-destructive">Không thể đăng nhập bằng Google. Vui lòng thử lại hoặc dùng email.</p>}
         {hasSupabaseConfiguration() ? <LoginForm key={signup?"signup":"signin"} signup={signup} /> : <p role="status" className="text-sm text-muted-foreground">Dịch vụ tài khoản chưa được cấu hình.</p>}
+        {hasSupabaseConfiguration() && process.env.FINPILOT_GOOGLE_AUTH_ENABLED === "true" && (
+          <form action={continueWithGoogle}>
+            <button type="submit" className={secondaryAction + " w-full"}>Tiếp tục với Google</button>
+          </form>
+        )}
       </Card>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-semibold text-primary">
         {signup?<Link className="inline-flex min-h-11 items-center" href="/login">Quay lại đăng nhập</Link>:<>

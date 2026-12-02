@@ -4,7 +4,10 @@ import {shiftMonth,isGoalInput,type SavingsGoal} from "./predictive";
 export const demoGoalsStorageKey="finpilot.demo.goals.v1";
 
 export function makeDemoGoals(today: string): SavingsGoal[] {
-  return [{ id: "demo-emergency", name: "Quỹ dự phòng", targetVnd: 10_000_000, savedVnd: 2_000_000, targetDate: shiftMonth(today,3) }];
+  return [
+    {id:"demo-emergency",name:"Quỹ dự phòng",targetVnd:7_000_000,savedVnd:2_000_000,targetDate:shiftMonth(today,3)},
+    {id:"demo-laptop",name:"Laptop mới",targetVnd:24_000_000,savedVnd:3_000_000,targetDate:shiftMonth(today,2)},
+  ];
 }
 
 export function readDemoGoals():SavingsGoal[]{

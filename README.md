@@ -1,39 +1,33 @@
 # FinPilot
 
-FinPilot is a Vietnamese personal finance copilot for MoMo TechDay. Submission is due December 3, 2026 at noon Vietnam time.
+FinPilot giúp người trưởng thành ở Việt Nam theo dõi dòng tiền, lập mục tiêu tiết kiệm và thử một khoản mua trước khi quyết định. Bản nộp MoMo TechDay dùng dữ liệu giả lập. Sản phẩm không kết nối ngân hàng, không thực hiện giao dịch và không đưa lời khuyên tài chính cá nhân.
 
-With Node.js 22, run `npm ci` and `npm run dev`, then open [localhost:3000](http://localhost:3000). **Trải nghiệm ngay** opens the synthetic ledger, forecast, simulator and savings goals. Demo ledger changes stay in browser storage.
+## Chạy trên máy
 
-Next dev writes to `.next/dev`. To preview the production build beside dev on Windows, set `$env:FINPILOT_PREVIEW='1'` before both `npm run build` and `node node_modules/next/dist/bin/next start --port 3001`. Restart the preview server after rebuilding its directory so its HTML references current assets.
+Cần Node.js 22 và npm.
 
-Run `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`.
+```sh
+npm ci
+npm run dev
+```
 
-## Hosted data
+Mở [bảng điều khiển mẫu](http://localhost:3000/dashboard?mode=demo). Dùng **Giao dịch** để thử thêm, sửa và xóa bản ghi mẫu, **Dự báo** để xem dòng tiền, **Mô phỏng** để thử khoản mua, và **Mục tiêu** để kiểm tra tiến độ. Chế độ này lưu thay đổi trong trình duyệt và chạy không cần khóa hay tài khoản. Dùng hồ sơ trình duyệt mới để bắt đầu lại với dữ liệu mẫu.
 
-1. Copy [the environment template](.env.example) to `.env.local`. Set the Supabase URL and publishable key.
-2. In Supabase SQL Editor, apply the [transaction migration](supabase/migrations/20261130000000_create_transactions.sql) followed by the [goal migration](supabase/migrations/20261201000000_create_savings_goals.sql) if they have yet to be applied.
-3. Set the Supabase Auth Site URL and allowlisted root redirect to the app origin. Set `FINPILOT_AUTH_ORIGIN` explicitly for deployed environments. Keep `{{ .ConfirmationURL }}` in both mail templates and keep email verification enabled. Open either email link in the same browser profile that requested it.
-4. The team configured custom Gmail SMTP. The recovery link opens **Đặt lại mật khẩu** through a separate recovery session. After saving, sign in with the new password. For an expired or already used link, request a fresh one.
+Để thử sổ có tài khoản, dùng dự án Supabase thử nghiệm riêng, áp dụng ba migration theo thứ tự và sao chép `.env.example` thành `.env.local`. Điền `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` và đặt `FINPILOT_AUTH_ORIGIN=http://localhost:3000`. Đặt Site URL và URL chuyển hướng tương ứng trong Supabase Auth. Chỉ dùng tài khoản và dữ liệu thử nghiệm. Xem [runbook môi trường đích](docs/SUBMISSION.md) và [cách chạy demo Cloudflare tại localhost](docs/RELEASE.md#quy-trình-demo-cloudflare-tại-chỗ).
 
-## Gemini
+```sh
+npm test
+npm run lint
+npm run typecheck
+npm run build
+```
 
-Set the server-only `GEMINI_API_KEY` and open **Trợ lý AI**. The default models are `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite`. An empty `GEMINI_FALLBACK_MODEL` disables fallback. Guest and signed-in users can use a fixed synthetic dataset after consenting. The transcript lasts for the current page session.
+## Kiến trúc và công cụ
 
-Leave `GEMINI_ALLOW_PERSONAL_CONTEXT=false` when using the free tier. Personal mode requires a separate `GEMINI_PRIVATE_API_KEY` from a privacy-approved paid project and user opt-in. Gemini receives the question and tool metadata. The account's computed figures are rendered inside FinPilot. Avoid private details in questions. The identifier filter is best effort. Review [Gemini's API terms](https://ai.google.dev/gemini-api/terms) before setting `GEMINI_PRIVATE_PROVIDER_APPROVED=true` and `GEMINI_ALLOW_PERSONAL_CONTEXT=true`.
+- Next.js App Router, React, TypeScript và Tailwind CSS. Giao diện dùng component theo mẫu shadcn/ui, biểu đồ Recharts, biểu tượng Lucide và font Inter Variable qua Fontsource. Supabase Auth và PostgreSQL có RLS cho sổ tài khoản. Sổ mẫu dùng bộ lưu trữ trình duyệt.
+- Số tiền nguyên VND và các phép tính dự báo, tiết kiệm và mô phỏng nằm trong `src/lib/finance`. Copilot dùng kết quả tính xác định và dữ liệu mẫu. Nhánh demo tại localhost dùng Cloudflare Workers AI với `@cf/openai/gpt-oss-20b`. Nhánh Vercel Preview giới hạn dùng Gemini qua Google Gen AI SDK nếu được phê duyệt. Upstash Redis giữ bộ đếm theo khóa băm. Vercel chạy ứng dụng.
+- Dự án có sử dụng Codex để hỗ trợ phát triển và kiểm thử. Các thư viện chính theo lockfile gồm Next.js, React, Tailwind, Recharts, Supabase SDK/SSR, clsx, tailwind-merge và các công cụ ESLint/tsx (MIT), Lucide (ISC), TypeScript và Google Gen AI SDK (Apache-2.0), Inter (OFL-1.1). Bộ SVG thương hiệu nằm trong `public/brand`. Các kịch bản tài chính trong mã là dữ liệu giả lập. Điều khoản dịch vụ AI và đám mây áp dụng riêng.
 
-Check live quotas in [Google AI Studio](https://aistudio.google.com/usage). On Vercel, set server-only `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` to the same database across replicas. Redis errors or missing Vercel configuration temporarily disable Copilot calls. Local QA can use process counters. Provider quotas also apply. For authorized Vercel deployment, use Node.js 22 and configure the applicable variables on the server. See [architecture](docs/ARCHITECTURE.md) and [verification status](docs/TASKS.md).
+## Giới hạn bản RC
 
-Run `node --env-file=.env.local --import tsx scripts/verify-copilot-quota.ts` with both Upstash REST variables configured. The smoke check expects exactly three admissions from eight concurrent local processes. It uses a unique QA key namespace with a 30-second TTL and makes no Gemini calls. Follow it with a Copilot smoke check on the deployed Vercel app.
-
-## Phase 5 interface
-
-The public landing page previews the synthetic ledger, and **Trải nghiệm ngay** opens the workspace directly. The workspace uses a desktop sidebar, tablet icon rail, and mobile menu. SVG marks, wordmarks and icon are in [public/brand](public/brand). The [implementation status](docs/TASKS.md) records browser verification and deployment follow-ups.
-
-
-## Financial intelligence
-
-Open the demo dashboard to see deterministic spending changes, repeated spending patterns and forecast risks. The first visit in a fresh browser seeds synthetic transactions and a savings goal. Existing browser ledgers are preserved. In Copilot, ask in Vietnamese about higher spending, recurring expenses, weekdays, next month's balance or how a purchase date affects your budget.
-
-Public Gemini access requires a review of audience eligibility. Keep personal Copilot disabled pending approval of the [provider terms](https://ai.google.dev/gemini-api/terms), a dedicated actively billed Cloud project, and staging verification of consent, session isolation, outbound payloads and quotas. See the [personal release gate](docs/ARCHITECTURE.md#personal-copilot-release-gate).
-
-See [Production release](docs/RELEASE.md) for setup, verification and the third-party inventory. Demo Copilot accepts preset questions only. Hosted AI requires the approved release flag, age attestation and a Vietnam connection.
+Nhập giao dịch thủ công. Dự báo phụ thuộc lịch sử, giả định và độ đầy đủ của giao dịch định kỳ. Copilot công khai và Copilot trên sổ cá nhân tắt. Bản Preview có kiểm soát, khi được duyệt, chỉ nhận câu hỏi mẫu. Xác nhận đủ 18 tuổi trong demo là tự khai. Bản RC không thu ngày sinh, CCCD hay sinh trắc học. Xem [quyết định về điều kiện tuổi](docs/ELIGIBILITY.md) và [đối chiếu QA](docs/QA-AUDIT.md).

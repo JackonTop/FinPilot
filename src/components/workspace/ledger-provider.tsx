@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { deleteTransaction, readLedger, saveTransaction } from "@/app/ledger-actions";
 import { signOut } from "@/app/auth/actions";
-import { demoStorageKey, makeDemoLedger } from "@/lib/finance/demo";
+import { demoStorageKey, makeDemoLedger, parseDemoLedger } from "@/lib/finance/demo";
 import { validateTransaction, vietnamToday, type Result, type Transaction, type TransactionInput } from "@/lib/finance/transactions";
 
 type Mode = "guest" | "demo" | "account";
@@ -27,15 +27,7 @@ function readDemo(): Transaction[] {
     return entries;
   }
 
-  const parsed: unknown = JSON.parse(saved);
-  if (!Array.isArray(parsed)) throw new Error("Invalid demo ledger");
-  const ids = new Set<string>();
-  return parsed.map(entry => {
-    const result = validateTransaction(entry);
-    if (!result.ok || typeof entry.id !== "string" || !entry.id || ids.has(entry.id)) throw new Error("Invalid demo transaction");
-    ids.add(entry.id);
-    return { ...result.data, id: entry.id };
-  });
+  return parseDemoLedger(saved);
 }
 
 function signalAuthChange() {
@@ -186,7 +178,9 @@ function SelectedLedger({ children, selected }: { children: ReactNode; selected:
 
     if (mode.current === "demo") {
       return editDemo(entries => {
+        if (data.openingBalance) return {ok:false,error:"Số dư đầu kỳ của demo được cố định."};
         if (id && !entries.some(entry => entry.id === id)) return { ok: false, error: "Giao dịch không còn khả dụng." };
+        if (id && entries.some(entry => entry.id === id && entry.openingBalance)) return { ok: false, error: "Số dư đầu kỳ của demo được cố định." };
         const value = { ...data, id: id ?? crypto.randomUUID() };
         return { ok: true, data: { entries: [...entries.filter(entry => entry.id !== value.id), value], value } };
       });
@@ -205,6 +199,7 @@ function SelectedLedger({ children, selected }: { children: ReactNode; selected:
     if (mode.current === "demo") {
       return editDemo(entries => {
         if (!entries.some(entry => entry.id === id)) return { ok: false, error: "Giao dịch không còn khả dụng." };
+        if (entries.some(entry => entry.id === id && entry.openingBalance)) return { ok: false, error: "Số dư đầu kỳ của demo được cố định." };
         return { ok: true, data: { entries: entries.filter(entry => entry.id !== id), value: id } };
       });
     }

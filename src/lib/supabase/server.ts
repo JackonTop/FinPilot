@@ -41,13 +41,13 @@ const recoveryMarker="finpilot-recovery-ready";
 const recoverySeconds=900;
 const authCookies=()=>({httpOnly:true,sameSite:"lax" as const,secure:process.env.NODE_ENV==="production",path:"/"});
 
-export function authRedirect(scope:"account"|"recovery"="account"){
+export function authRedirect(scope:"account"|"recovery"|"google"="account"){
   const origin=process.env.FINPILOT_AUTH_ORIGIN||(!process.env.VERCEL?"http://localhost:3000":undefined);
   if(!origin)throw Error("FinPilot auth origin is required");
   const url=new URL(origin);
   if(url.protocol!=="https:"&&!(url.protocol==="http:"&&url.hostname==="localhost"))throw Error("Invalid FinPilot auth origin");
   const redirect=new URL("/",url);
-  if(scope==="recovery")redirect.searchParams.set("purpose","recovery");
+  if(scope!=="account")redirect.searchParams.set("purpose",scope);
   return redirect.href;
 }
 

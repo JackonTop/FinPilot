@@ -1,7 +1,7 @@
 "use server";
 
 import {isGoalInput,type SavingsGoal} from "@/lib/finance/predictive";
-import type {Result} from "@/lib/finance/transactions";
+import {vietnamToday,type Result} from "@/lib/finance/transactions";
 import {createSupabaseServerClient} from "@/lib/supabase/server";
 
 type GoalOperation = {kind:"list"}|{kind:"save";input:unknown;id?:string}|{kind:"delete";id:string};
@@ -27,6 +27,10 @@ export async function manageGoals(owner:string,op:GoalOperation):Promise<Result<
     if(op.kind==="save"){
       if(!isGoalInput(op.input))return {ok:false,error:"Thông tin mục tiêu không hợp lệ."};
       const g=op.input;
+      if(g.targetDate<vietnamToday()){
+        const existing=op.id?await table.select("target_date").eq("user_id",owner).eq("id",op.id).maybeSingle():null;
+        if(existing?.data?.target_date!==g.targetDate)return {ok:false,error:"Ngày mục tiêu phải từ hôm nay trở đi."};
+      }
       const row={name:g.name.trim(),target_vnd:g.targetVnd,saved_vnd:g.savedVnd,target_date:g.targetDate};
       const result=await (op.id?table.update(row).eq("user_id",owner).eq("id",op.id):table.insert(row)).select("id").maybeSingle();
       return result.error||!result.data?failure:{ok:true,data:[{...g,name:row.name,id:result.data.id}]};

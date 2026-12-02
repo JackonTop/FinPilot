@@ -2,6 +2,7 @@
 
 import { Plus, RotateCcw } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams,useRouter } from "next/navigation";
 import { Card } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { categories, categoryLabels, filterTransactions, formatVnd, type Category, type Direction, type Transaction, type TransactionFilters } from "@/lib/finance/transactions";
@@ -38,10 +39,16 @@ export function TransactionsView() {
 function LedgerTable({ entries }: { entries: Transaction[] }) {
   const ledger = useLedger();
   const [filters, setFilters] = useState<TransactionFilters>({});
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const search=useSearchParams();
+  const router=useRouter();
+  const requested=ledger.mode==="account"?search.get("add"):null;
+  const initial=requested==="opening"&&!entries.some(entry=>entry.openingBalance)?requested:
+    requested==="income"||requested==="bill"||requested==="expense"?requested:undefined;
+  const [dialog, setDialog] = useState<Dialog | null>(initial?{type:"new"}:null);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const visible = filterTransactions(entries, filters);
   const listCategories = filters.direction ? categories[filters.direction] : categoryLabels;
   const isConfirmation = dialog?.type === "delete" || dialog?.type === "reset";
@@ -80,7 +87,11 @@ function LedgerTable({ entries }: { entries: Transaction[] }) {
       </div>
 
       <Card className="p-4 sm:p-6">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <button type="button" aria-expanded={filtersExpanded} aria-controls="transaction-filters"
+          className="mb-2 min-h-11 text-sm font-medium text-primary sm:hidden" onClick={() => setFiltersExpanded(!filtersExpanded)}>
+          {filtersExpanded ? "Ẩn bộ lọc giao dịch" : "Hiện bộ lọc giao dịch"}
+        </button>
+        <div id="transaction-filters" className={(filtersExpanded ? "grid" : "hidden sm:grid") + " grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr]"}>
           <label className="min-w-0 text-sm font-medium">
             Tìm giao dịch
             <input type="search" value={filters.query ?? ""} placeholder="Nội dung hoặc danh mục" className={fieldStyle} onChange={event => setFilters({ ...filters, query: event.target.value })} />
@@ -111,7 +122,7 @@ function LedgerTable({ entries }: { entries: Transaction[] }) {
           {feedback && <p role="status" className="mt-2 text-sm font-medium text-primary">{feedback}</p>}
           {visible.length ? (
             <TransactionList
-              entries={visible} disabled={ledger.busy}
+              entries={visible} disabled={ledger.busy} lockedOpening={ledger.mode==="demo"}
               edit={entry => open({ type: "edit", entry })}
               remove={entry => open({ type: "delete", entry })}
             />
@@ -122,7 +133,12 @@ function LedgerTable({ entries }: { entries: Transaction[] }) {
       {(dialog?.type === "new" || dialog?.type === "edit") && (
         <TransactionForm
           entry={dialog.type === "edit" ? dialog.entry : undefined}
-          close={() => setDialog(null)}
+          initial={dialog.type==="new"?initial:undefined}
+          openingAvailable={ledger.mode==="account"&&!entries.some(entry=>entry.openingBalance)}
+          close={() => {
+            setDialog(null);
+            if(requested)router.replace("/transactions?mode=account");
+          }}
           save={async (data, id) => {
             const result = await ledger.save(data, id);
             if (result.ok) setFeedback(id ? "Đã cập nhật giao dịch." : "Đã thêm giao dịch.");

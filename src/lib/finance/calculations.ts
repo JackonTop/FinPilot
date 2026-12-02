@@ -40,7 +40,7 @@ export function getFinancialSummary(entries: readonly Transaction[], period: Fin
   for (const entry of entries) {
     assertTransaction(entry);
     if (entry.date > period.through) continue;
-    if (entry.date < period.from) {
+    if (entry.openingBalance || entry.date < period.from) {
       if (entry.direction === "income") priorIncome = addVnd(priorIncome, entry.amountVnd);
       else priorExpenses = addVnd(priorExpenses, entry.amountVnd);
     } else if (entry.direction === "income") {
@@ -69,7 +69,7 @@ export function getSpendingByCategory(entries: readonly Transaction[], period: F
   const spending = new Map<Category, number>();
   for (const entry of entries) {
     assertTransaction(entry);
-    if (entry.direction !== "expense" || entry.date < period.from || entry.date > period.through) continue;
+    if (entry.openingBalance || entry.direction !== "expense" || entry.date < period.from || entry.date > period.through) continue;
     spending.set(entry.category, addVnd(spending.get(entry.category) ?? 0, entry.amountVnd));
   }
   return [...spending].map(([category, amountVnd]) => ({ category, amountVnd }))
@@ -86,7 +86,7 @@ export function getMonthlyCashFlow(entries: readonly Transaction[], asOf: string
   }
   for (const entry of entries) {
     assertTransaction(entry);
-    if (entry.date > asOf) continue;
+    if (entry.openingBalance || entry.date > asOf) continue;
     const total = flow.get(entry.date.slice(0, 7));
     if (!total) continue;
     if (entry.direction === "income") total.incomeVnd = addVnd(total.incomeVnd, entry.amountVnd);

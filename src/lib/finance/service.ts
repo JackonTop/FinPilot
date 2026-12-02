@@ -1,4 +1,4 @@
-import { calculateSavingsPlan, forecastCashFlow, monthlySavingsCapacity, simulatePurchase, type ForecastInput, type GoalInput, type PurchaseInput, type SavingsGoal } from "./predictive";
+import { calculateSavingsPlan, forecastCashFlow, savingsPlanningContext, simulatePurchase, type ForecastInput, type GoalInput, type PurchaseInput, type SavingsGoal } from "./predictive";
 import { getFinancialSummary, getMonthlyCashFlow, getSpendingByCategory, type FinancialPeriod } from "./calculations";
 import { filterTransactions, type Result, type Transaction, type TransactionFilters, type TransactionInput } from "./transactions";
 
@@ -41,7 +41,9 @@ export function createReadOnlyFinancialService(repository: Pick<LedgerRepository
     },
     async calculateSavingsPlan(goal: GoalInput, asOf: string) {
       const result = await repository.list();
-      return result.ok ? { ok: true as const, data: calculateSavingsPlan(goal, asOf, monthlySavingsCapacity(result.data, asOf)) } : result;
+      if(!result.ok)return result;
+      const {capacityVnd,forecast}=savingsPlanningContext(result.data,asOf);
+      return {ok:true as const,data:calculateSavingsPlan(goal,asOf,capacityVnd,forecast)};
     },
   };
 }
