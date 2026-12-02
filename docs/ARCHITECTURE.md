@@ -12,14 +12,11 @@ The personal ledger keeps records in client memory and Supabase PostgreSQL. Next
 
 `createFinancialService(repository)` defines `getFinancialSummary(period, budgetVnd?)`, `getTransactions(filters?)`, `getSpendingByCategory(period)`, `getMonthlyCashFlow(asOf, months?)`, and `createTransaction(input)`. Bind each service to a trusted, already scoped repository. Forecast, purchase simulation, and savings plans use deterministic calculations. Savings goals have separate browser storage and an owner-scoped Supabase table. AI write tools must produce proposals and require explicit confirmation and duplicate protection before persistence.
 
-## Gemini
+## Copilot
 
-The Node.js `POST /api/copilot` route validates origin, request size, consent and user turns. The bounded Gemini loop validates tool names and arguments. Gemini selects evidence and a Vietnamese response template from an allowlist. The server generates all displayed finance figures. Gemini cannot invent a purchase price, extra monthly cost, savings target or saved amount. The app checks positive tool amounts against numerically expressed currency in user turns and asks for clarification when absent. The browser keeps the transcript in memory and sends up to five user turns.
+The Cloudflare Workers AI route uses one selected read-only tool schema per preset and validates the returned tool name and arguments. The existing eight-tool inventory remains in the engine. The Cloudflare payload includes a fixed question and fixed tool arguments. The browser projects a bounded Vietnamese purchase question into amount and optional date, and the server validates the structured request, then applies those values only to deterministic local calculations over synthetic records.
 
-Demo always uses a fixed synthetic dataset. Personal mode requires explicit opt-in, a separate privacy-approved paid Gemini project, and a Supabase session matching the owner who opened the chat. Gemini receives the question and tool names and evidence indices. Personal figures stay within FinPilot. Goals are loaded on demand with the same owner check. Copilot responses use no-store.
-
-On Vercel, network and account request limits and provider-call budgets use atomic expiring Redis reservations via Upstash REST. Account and network keys are HMAC-hashed. The API fails closed when quota storage is unavailable. Local-only process counters support development. Every provider call consumes a reservation, including fallback calls. Gemini project quotas also apply. Timeout, quota, invalid output and availability errors are explicit. The model fallback is configurable. All registered tools are read-only.
-
+Both the page and API use server-side Supabase user verification and a confirmed email. The API also requires same origin, demo scope and consent, and rejects extra fields. Upstash uses atomic expiring reservations and HMAC-derived keys for account and global limits. Unavailable quota storage stops provider calls. The API returns no-store responses. Ledger AI never enters the request path.
 ## Authentication lifecycle
 
 Signup and password recovery preserve the Supabase ConfirmationURL email templates. Both flows use server-side PKCE. The root forwards the flow ID and recovery purpose to a fixed internal callback and discards provider error details. Recovery uses a separate cookie namespace, a verified Supabase session, and a 15-minute signed marker bound to that session's access token and checked again by the password action. Ledger routes use the ordinary account namespace. A successful password reset clears the recovery session and returns to login.
@@ -30,11 +27,11 @@ With two confirmed test users, create one synthetic record per user and keep eac
 
 ## Predictive model
 
-The forecast uses the as-of ledger balance, scheduled dated entries, and a rounded daily average of non-recurring expenses over the last 30 calendar days. It requires two historical transaction dates within 90 days and one at least 14 days old. An inferred monthly pattern matches direction, category, and local-only normalized description across consecutive months 25–35 days apart, with at least two observations and the latest within 35 days. Ambiguous months stop the streak. The latest amount anchors the forecast. If all qualifying observations were at month-end, the forecast preserves that convention. A matching future dated row overrides its month. Future dated rows are scheduled entries, and the schema does not contain a user-confirmed recurring rule. Unscheduled irregular income is excluded. End-of-day balances surface the first negative day and projected low, without guarantee or statistical confidence intervals.
+The forecast uses the as-of ledger balance, scheduled dated entries, and a rounded daily average of non-recurring expenses over the last 30 calendar days. It requires two historical transaction dates within 90 days and one at least 14 days old. An inferred monthly pattern matches direction, category, and local-only normalized description across consecutive months 25–35 days apart, with at least two observations and the latest within 35 days. Ambiguous months stop the streak. The latest amount anchors the forecast. If all qualifying observations were at month-end, the forecast preserves that convention. A matching future dated row overrides its month. Future dated rows are scheduled entries. Transaction metadata can explicitly mark a monthly or one-off entry. Unscheduled irregular income is excluded. End-of-day balances surface the first negative day and projected low, without guarantee or statistical confidence intervals.
 
 The simulator applies the purchase and the first optional monthly charge on the chosen date. It suggests the earliest later day with seven days remaining to observe after purchase and no negative end-of-day balance over the horizon. It performs no writes. Goal plans project independently using the rounded average monthly surplus over up to three complete calendar months in the ledger. Required monthly contributions and estimated completion use full monthly anniversaries, with at least one payment required if a balance remains.
 
-## Gemini tool contracts
+## Financial tool contracts
 
 The read-only service binds to an authorized ledger and goals repository. Schemas live in `src/lib/copilot/tools.ts`. Dates use YYYY-MM-DD. Amounts use whole VND.
 
@@ -68,7 +65,7 @@ Dashboard rendering uses the authorized ledger and deterministic calculations. I
 
 ## Personal Copilot release gate
 
-Keep personal mode disabled until a designated owner approves the provider agreement and processing arrangement for Vietnam, including retention, cross-border processing, incident handling, user disclosure and deletion obligations. Verify the dedicated Gemini Cloud project has active billing and its key is separate from the demo project. Different keys alone do not demonstrate different projects or paid treatment. Review age and audience eligibility before exposing Gemini publicly. See [Gemini API Additional Terms](https://ai.google.dev/gemini-api/terms) and [Google's Data Processing Addendum](https://business.safety.google/processorterms/).
+Personal-ledger AI is disabled. See [ELIGIBILITY.md](ELIGIBILITY.md) for the current account-release decision and [SUBMISSION.md](SUBMISSION.md) for deployment safeguards.
 
 Personal provider payloads contain accepted user turns and opaque tool/evidence identifiers. Transaction and goal descriptions, dates and ledger-derived numbers stay in FinPilot. Free-text prompts may still contain sensitive details, so explicit consent and the limited identifier filter are insufficient substitutes for approved data handling. Before enabling, verify staging with two synthetic Supabase accounts, including revoked/expired sessions and wrong owner, capture and inspect a redacted outbound payload with both models, verify deployed quota storage, and confirm production logs exclude chat bodies and financial records.
 

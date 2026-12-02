@@ -1,6 +1,6 @@
 # Đối chiếu Engineering QA Report
 
-Đối chiếu tài liệu DOCX ngày 02/12/2026 với RC Phase 6.5. **Đã xử lý** nghĩa là có bằng chứng ở RC theo phạm vi ghi trong hàng. **Một phần** nghĩa là còn thiếu hành vi, điều kiện triển khai hoặc bằng chứng. **Chưa xử lý** là hạng mục còn bỏ ngỏ. **Hoãn** theo giới hạn phạm vi và quyết định đóng băng. Các thao tác yêu cầu trong DOCX là đề xuất QA. Việc xóa dữ liệu hosted cần phê duyệt riêng.
+Đối chiếu tài liệu DOCX ngày 02/12/2026 với RC Phase 6.5 tại aed0c7f. Phần Copilot bên dưới là bằng chứng của commit đó. Thiết kế reviewer đã được thay thế theo [quyết định mới](ELIGIBILITY.md). **Đã xử lý** nghĩa là có bằng chứng ở RC theo phạm vi ghi trong hàng. **Một phần** nghĩa là còn thiếu hành vi, điều kiện triển khai hoặc bằng chứng. **Chưa xử lý** là hạng mục còn bỏ ngỏ. **Hoãn** theo giới hạn phạm vi và quyết định đóng băng. Các thao tác yêu cầu trong DOCX là đề xuất QA. Việc xóa dữ liệu hosted cần phê duyệt riêng.
 
 ## P0–P3
 

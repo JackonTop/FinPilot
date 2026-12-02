@@ -1,9 +1,9 @@
 
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
+import {randomUUID} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
-import {shiftDay} from "../src/lib/finance/predictive";
-import {vietnamToday} from "../src/lib/finance/transactions";
+import {parseReviewPurchaseQuestion} from "../src/lib/copilot/release";
 
 const origin = "http://localhost:38810";
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -40,26 +40,43 @@ async function readOwnerRows(account: Account, table: string, owner: string) {
   return await result.json() as {id:string}[];
 }
 
+// Scope this loopback suite's counters without clearing or weakening any live quota.
+const isolatedUpstash = `
+const fetchFromNode = globalThis.fetch;
+const endpoint = new URL(process.env.UPSTASH_REDIS_REST_URL).href;
+globalThis.fetch = (input, init) => {
+  if (String(input) === endpoint && typeof init?.body === "string") {
+    const command = JSON.parse(init.body);
+    if (command[0] === "EVAL" && Number.isSafeInteger(command[2])) {
+      for (let index = 3; index < 3 + command[2]; index++) {
+        command[index] += ":qa:" + process.env.FINPILOT_QA_RUN;
+      }
+      return fetchFromNode(input, { ...init, body: JSON.stringify(command) });
+    }
+  }
+  return fetchFromNode(input, init);
+};
+`;
+
 async function main() {
-  const active=process.env.FINPILOT_QA_REVIEWER==="2"?2:1;
-  const [reviewer,unlisted]=await Promise.all([signIn(active),signIn(active===1?2:1)]);
-  assert.ok(reviewer.id!==unlisted.id);
+  const [first,second]=await Promise.all([signIn(1),signIn(2)]);
+  assert.ok(first.id!==second.id);
   console.log("PASS — two live, email-confirmed Supabase accounts");
 
   for(const table of ["transactions","savings_goals"]){
-    const own=await Promise.all([readOwnerRows(reviewer,table,reviewer.id),readOwnerRows(unlisted,table,unlisted.id)]);
-    const cross=await Promise.all([readOwnerRows(unlisted,table,reviewer.id),readOwnerRows(reviewer,table,unlisted.id)]);
+    const own=await Promise.all([readOwnerRows(first,table,first.id),readOwnerRows(second,table,second.id)]);
+    const cross=await Promise.all([readOwnerRows(second,table,first.id),readOwnerRows(first,table,second.id)]);
     assert.deepEqual(cross,[[],[]],"Cross-account rows must be inaccessible");
     console.log((own.some(rows=>rows.length)?"PASS":"INCONCLUSIVE (no owned fixture rows)")+" — Supabase read isolation for "+table);
   }
 
-  const server=spawn(process.execPath,["node_modules/next/dist/bin/next","start","-H","localhost","-p","38810"],{
+  const preload = "data:text/javascript;base64," + Buffer.from(isolatedUpstash).toString("base64");
+  const server=spawn(process.execPath,["--import",preload,"node_modules/next/dist/bin/next","start","-H","localhost","-p","38810"],{
     stdio:["ignore","ignore","inherit"],
-    env:{...process.env, NODE_ENV:"production", FINPILOT_PREVIEW:"1", FINPILOT_AUTH_ORIGIN:origin,
-      FINPILOT_CLOUDFLARE_REVIEW_ENABLED:"true", FINPILOT_CLOUDFLARE_REVIEWER_IDS:reviewer.id,
-      FINPILOT_PUBLIC_AI_ENABLED:"false",GEMINI_ALLOW_PERSONAL_CONTEXT:"false",GEMINI_PRIVATE_PROVIDER_APPROVED:"false",VERCEL:""},
+    env:{...process.env,NODE_ENV:"production",FINPILOT_PREVIEW:"0",FINPILOT_AUTH_ORIGIN:origin,
+      FINPILOT_COPILOT_ENABLED:"true",FINPILOT_QA_RUN:randomUUID(),VERCEL:"1",VERCEL_ENV:"production"},
   });
-  const base={mode:"demo",adult:true,consent:true,preset:2};
+  const base={mode:"demo",consent:true,preset:2};
   const call=(body:object,cookie?:string,requestOrigin=origin)=>fetch(origin+"/api/copilot",{
     method:"POST",headers:{origin:requestOrigin,"Content-Type":"application/json",...(cookie?{cookie}:{})},body:JSON.stringify(body),
     signal:AbortSignal.timeout(25_000),
@@ -79,13 +96,13 @@ async function main() {
     console.log("PASS — signed-out account page redirects to login");
     const accessCases = [
       ["anonymous", base, undefined, origin, 403],
-      ["unlisted", base, unlisted.cookie, origin, 403],
-      ["missing-consent", { ...base, consent:undefined }, reviewer.cookie, origin, 403],
-      ["age-not-confirmed", { ...base, adult:false }, reviewer.cookie, origin, 403],
-      ["cross-origin", base, reviewer.cookie, "https://example.invalid", 403],
-      ["personal-ledger", {...base,mode:"account"}, reviewer.cookie, origin, 403],
-      ["DOB and text injection", {...base,dateOfBirth:"2000-01-01",turns:["synthetic rejection marker"]}, reviewer.cookie, origin, 400],
-      ["invalid-purchase-date", {mode:"demo",adult:true,consent:true,purchase:{amountVnd:500_000,date:"2026-02-30"}}, reviewer.cookie, origin, 400],
+      ["invalid session", base, "invalid=invalid", origin, 403],
+      ["missing-consent", { ...base, consent:undefined }, first.cookie, origin, 403],
+      ["unexpected age assertion", { ...base, adult:true }, first.cookie, origin, 400],
+      ["cross-origin", base, first.cookie, "https://example.invalid", 403],
+      ["personal-ledger", {...base,mode:"account"}, first.cookie, origin, 403],
+      ["DOB and text injection", {...base,dateOfBirth:"2000-01-01",turns:["synthetic rejection marker"]}, first.cookie, origin, 400],
+      ["invalid-purchase-date", {mode:"demo",consent:true,purchase:{amountVnd:500_000,date:"2026-02-30"}}, first.cookie, origin, 400],
     ] as const;
     for(const [label,body,cookie,requestOrigin,status] of accessCases){
       const response=await call(body,cookie,requestOrigin);
@@ -94,16 +111,18 @@ async function main() {
       console.log("PASS — "+label+" ("+status+")");
     }
 
+    const purchase=parseReviewPurchaseQuestion("Ngày mai mua tai nghe 750k được không?");
+    assert.deepEqual(purchase,{amountVnd:750_000});
     const items=[
       {preset:2,tool:"calculateSavingsPlan"},
-      {purchase:{amountVnd:750_000,date:shiftDay(vietnamToday(),2)},tool:"simulatePurchase"},
+      {purchase,tool:"simulatePurchase"},
       {preset:0,tool:"simulatePurchase"},{preset:1,tool:"analyzeLedger"},
       {preset:3,tool:"forecastCashFlow"},{preset:4,tool:"getSpendingByCategory"},
       {preset:5,tool:"analyzeLedger"},{preset:6,tool:"analyzeLedger"},
     ];
     let failures=0;
     for(const [index,{tool,...question}] of items.entries()){
-      const response=await call({mode:"demo",adult:true,consent:true,...question},reviewer.cookie);
+      const response=await call({mode:"demo",consent:true,...question},index%4<2?first.cookie:second.cookie);
       const result=await response.json();
       try{
         assert.equal(response.status,200);
@@ -118,14 +137,14 @@ async function main() {
         console.log("FAIL — "+(question.preset??"typed purchase")+" → "+tool+" (HTTP "+response.status+") · "+(typeof result.error==="string"?result.error:"Unexpected evidence"));
       }
       if(index===1){
-        const blocked=await call(base,reviewer.cookie);
+        const blocked=await call(base,first.cookie);
         assert.equal(blocked.status,429,"Real Upstash third-call denial");
         assert.equal(blocked.headers.get("retry-after"),"60");
         console.log("PASS — live Upstash quota (429, Retry-After 60)");
       }
-      if(index%2===1&&index<items.length-1)await wait(61_000);
+      if(index===3)await wait(61_000);
     }
-    assert.equal(failures,0,"All authorized Copilot scenarios returned validated evidence");
+    assert.equal(failures,0,"Both ordinary accounts received validated Copilot evidence without age or reviewer metadata");
   }finally{
     server.kill();
   }

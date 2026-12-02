@@ -58,7 +58,7 @@ const questions = [
   ["Bản mẫu có xuất hiện trong sổ cá nhân không?", "Giao dịch và mục tiêu mẫu được lưu riêng trong trình duyệt. Khi bạn đăng nhập, sổ cá nhân hiển thị dữ liệu của tài khoản đó."],
   ["FinPilot có kết nối ngân hàng hay chuyển tiền không?", "Hiện bạn ghi giao dịch vào sổ. Mô phỏng khoản mua chỉ tính tác động lên dự báo và không thực hiện giao dịch."],
   ["Dự báo được tính như thế nào?", "FinPilot dùng số dư đã ghi nhận, lịch sử chi tiêu và các khoản định kỳ nhận diện được. Dự báo là ước tính và có thể thay đổi khi bạn cập nhật sổ."],
-  ["Copilot nhận những dữ liệu nào?", "Copilot đang được đánh giá trong buổi trình diễn giới hạn với dữ liệu giả lập. Sổ cá nhân không tham gia buổi trình diễn."],
+  ["Copilot nhận những dữ liệu nào?", "Copilot dùng dữ liệu tài chính giả lập. Cloudflare Workers AI nhận câu hỏi mẫu và khai báo công cụ. Sổ cá nhân không dùng cho Copilot."],
 ];
 
 export function LandingPage() {
@@ -97,7 +97,7 @@ export function LandingPage() {
       <section id="copilot" className="marketing-feature-band">
         <div className="marketing-wrap marketing-split marketing-band">
           <div><p className="marketing-kicker"><Sparkles aria-hidden="true" size={17}/> FinPilot Copilot</p><h2>Từ một câu hỏi đến những con số có căn cứ.</h2>
-            <p className="marketing-intro">Trong buổi trình diễn giới hạn, Copilot dùng công cụ tài chính của FinPilot để giải thích số liệu giả lập bằng tiếng Việt. Bạn có thể tự thử công cụ mô phỏng khoản mua.</p>
+            <p className="marketing-intro">Copilot dùng công cụ tài chính của FinPilot để giải thích số liệu giả lập bằng tiếng Việt. Bạn có thể tự thử công cụ mô phỏng khoản mua.</p>
             <Link href="/simulator?mode=demo" className={primaryAction}>Thử mô phỏng khoản mua <ArrowUpRight aria-hidden="true" size={17}/></Link>
           </div>
           <div className="marketing-console marketing-chat">
@@ -156,7 +156,7 @@ export function LandingPage() {
         <p className="marketing-kicker">Cách FinPilot hoạt động</p><h2>Bắt đầu từ một sổ thu chi.</h2>
         <ol>
           <li><ReceiptText aria-hidden="true"/><h3>Ghi lại thu nhập và khoản chi</h3><p>Thêm giao dịch, chọn danh mục và xem tổng quan theo kỳ.</p></li>
-          <li><Sparkles aria-hidden="true"/><h3>Xem cách Copilot dùng dữ liệu mẫu</h3><p>Bản trình diễn giới hạn minh họa cách trợ lý dùng số liệu để giải thích một khoản mua.</p></li>
+          <li><Sparkles aria-hidden="true"/><h3>Xem cách Copilot dùng dữ liệu mẫu</h3><p>Trợ lý dùng số liệu giả lập để giải thích tác động của một khoản mua.</p></li>
           <li><TrendingUp aria-hidden="true"/><h3>Thử một quyết định</h3><p>Đổi ngày mua, xem kỳ dự báo hoặc lập kế hoạch tiết kiệm.</p></li>
         </ol>
       </section>

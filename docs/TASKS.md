@@ -108,13 +108,13 @@ Production Chrome covered Copilot consent and reset, layouts at 390, 768 and 144
 
 ### Eligibility decision review
 
-- The December 2, 2026 review found an unresolved legal basis for self-service. Article 60(1) of Decree 330/2026/NĐ-CP calls for an age-verification procedure before processing children's personal data and addresses legal-representative consent. The reviewed texts neither specify manual review nor establish that email verification and account-linked self-declared birth dates satisfy the requirement. See the [release decision and sources](RELEASE.md#phase-64-release-candidate).
+- The December 2, 2026 review found an unresolved legal basis for self-service. Article 60(1) of Decree 330/2026/NĐ-CP calls for an age-verification procedure before processing children's personal data and addresses legal-representative consent. The reviewed texts neither specify manual review nor establish that email verification and account-linked self-declared birth dates satisfy the requirement. See the [release decision and sources](ELIGIBILITY.md).
 - Regression tests keep DOB and client eligibility fields out of the Copilot payload and reject self-declaration or user-editable metadata as authorization. Do not remove the current server-side gate or enable the public flag.
 
 ### QA Engineering và quyết định trước hạn nộp
 
 - P0-1 qua kiểm thử hồi quy đúng kịch bản báo cáo. Số dư ban đầu 6.500.000 ₫; dự báo nhận hai luồng hằng tháng, loại học phí ghi nhận một lần khỏi chi phí theo ngày, giữ số dư dương và dự kiến lương ngày 01/01/2027. Máy tính tìm được ngày dời khoản mua tới 01/01. Giao dịch có thể đánh dấu hằng tháng/một lần. Lịch sử ngắn được ghi độ tin cậy thấp.
-- P0-2 dùng Cloudflare thật trong luồng demo giới hạn, gồm câu hỏi mua hàng bằng tiếng Việt trên dữ liệu giả lập. Xem [quy trình demo](RELEASE.md#quy-trình-demo-cloudflare-tại-chỗ) và [quyết định độ tuổi](ELIGIBILITY.md). Copilot công khai và AI sổ cá nhân vẫn tắt. Tài khoản hiện có không được tự cấp quyền.
+- P0-2 dùng Cloudflare thật trong luồng demo giới hạn, gồm câu hỏi mua hàng bằng tiếng Việt trên dữ liệu giả lập. Xem [quy trình demo](RELEASE.md#chạy-cloudflare-thật-trên-localhost) và [quyết định độ tuổi](ELIGIBILITY.md). Copilot công khai và AI sổ cá nhân vẫn tắt. Tài khoản hiện có không được tự cấp quyền.
 - P1-1 đến P1-4 có thay đổi cục bộ. Ô tiền nhận định dạng Việt Nam và viết tắt, mục tiêu mới không nhận ngày quá khứ, sổ tài khoản chuyển khách chưa đăng nhập về trang đăng nhập, và tổng quan hướng dẫn nhập số dư, khoản định kỳ, khoản chi đầu tiên. Đã kiểm tra giao dịch mẫu, đăng nhập trình duyệt và bố cục 375/768/1440 px. Migration thêm metadata dự báo đã qua kiểm tra PostgreSQL cục bộ, chưa áp dụng lên Supabase thật.
 - P1-5 mới cấu hình vùng Vercel Singapore; sổ vẫn tải qua yêu cầu sau khi giao diện khởi tạo. Chưa đo được mục tiêu tải dưới một giây từ Việt Nam, chưa kiểm tra lại email xác nhận/khôi phục trên môi trường triển khai. Giữ nguyên dữ liệu tài khoản kiểm thử trong báo cáo.
 
@@ -123,3 +123,9 @@ Production Chrome covered Copilot consent and reset, layouts at 390, 768 and 144
 - Đóng băng tính năng. Xem [runbook](SUBMISSION.md) cho quyết định reviewer, thứ tự phát hành, cấu hình, migration/backup/rollback và kiểm tra đích. [Bảng QA](QA-AUDIT.md) đối chiếu DOCX theo từng hạng mục.
 - 48/48 unit test, lint, typecheck và production build đạt. Kiểm tra Chrome 375/768/1440 px, endpoint khách và headers cục bộ đạt trong phạm vi ghi ở bảng QA. Dữ liệu hero dương còn hai tháng trống. Kết quả 8/8 live Phase 6.4 áp dụng Cloudflare localhost với Supabase và Upstash thật.
 - Chưa có phép push, deploy hoặc thay đổi Supabase hosted. Bản reviewer online cần xác nhận pháp lý/nhà cung cấp, cơ chế gửi quyền được ban tổ chức chấp nhận và smoke test đúng môi trường. Bản tài chính mẫu tách riêng có thể chuẩn bị mà không cần migration.
+
+## Quyết định chốt phát hành hackathon
+
+- Bỏ cổng reviewer và điều kiện tuổi trong app. Cloudflare dùng phiên Supabase đã xác nhận email và hợp đồng mẫu, giữ tám công cụ, hạn mức Upstash, tính toán VND và AI sổ cá nhân tắt. Mã và migration tài chính giữ từ aed0c7f.
+- 45/45 unit test, ESLint không cảnh báo, typecheck và build đạt. 8/8 ca suy luận thật qua endpoint production build localhost, với hai tài khoản Supabase thường, model Cloudflare thật và giới hạn 429 từ Upstash thật trên bộ đếm QA tách riêng. Đã kiểm từ chối khách, phiên sai, thiếu đồng ý, sai origin, payload thừa và chế độ sổ cá nhân. Chrome 375/768/1440 px xác nhận đăng nhập thường, ô đồng ý duy nhất và payload mua hàng chỉ có số tiền, không có lỗi trang. Phản hồi dùng fixture trong bài kiểm tra UI, suy luận thật đã kiểm riêng.
+- [Runbook](SUBMISSION.md) có thể cấu hình Vercel sau phê duyệt. Giữ flag hosted tắt khi chưa kết luận phạm vi áp dụng Điều 16 Nghị định 333/2026 và nghĩa vụ liên quan dữ liệu tài khoản. Fallback là công cụ mẫu online không tài khoản và AI thật trình diễn từ localhost. Chưa deploy, chưa xác minh email trên host đích hoặc áp migration thật.

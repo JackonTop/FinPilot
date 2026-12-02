@@ -14,8 +14,8 @@ export function cloudflareConfigured() {
     Boolean(process.env.CLOUDFLARE_API_TOKEN) && process.env.CLOUDFLARE_AI_MODEL === model;
 }
 
-export function publicCopilotEnabled() {
-  return process.env.FINPILOT_PUBLIC_AI_ENABLED === "true" && cloudflareConfigured();
+export function cloudflareCopilotEnabled() {
+  return process.env.FINPILOT_COPILOT_ENABLED === "true" && cloudflareConfigured();
 }
 
 export async function answerWithCloudflare(question: typeof demoQuestions[number], owner: string, asOf: string, signal: AbortSignal, purchase?: ReviewPurchase) {
