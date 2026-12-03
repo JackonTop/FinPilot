@@ -6,7 +6,9 @@ Hạn nộp của nhóm là **12:00 ICT ngày 03/12/2026**. Bản RC hướng đ
 
 Luồng sẵn sàng trên production build qua đăng ký, xác nhận email, đăng nhập và mở **Trợ lý AI**. Khi dịch vụ được bật, mọi tài khoản Supabase đã xác nhận email đều dùng được Copilot mẫu sau khi đồng ý gửi nội dung mẫu. App không có bước xác nhận tuổi, kiểm tra metadata độ tuổi, mã truy cập, duyệt thủ công, allowlist hay phụ thuộc Vercel Authentication. Cloudflare nhận nội dung mẫu và schema của một công cụ mỗi lượt. Mô phỏng và dữ liệu tài chính giả lập được tính trong FinPilot. Sổ cá nhân, email, UUID và văn bản do người dùng gõ không đi đến Cloudflare.
 
-**Cổng phát hành.** Mặc định `FINPILOT_COPILOT_ENABLED=false`. Chỉ bật hosted sau khi người chịu trách nhiệm xác định phạm vi Điều 16(1), (2)(a), (b), (d) Nghị định 333/2026/NĐ-CP và căn cứ xử lý dữ liệu tài khoản của người dùng. Nếu bên vận hành thuộc phạm vi Điều 16, email không thay thế phương thức xác thực quy định. Khi phạm vi còn mở, cấu hình gần nhất là bản công cụ tài chính mẫu online tách riêng, không gắn Supabase và tắt AI hosted, kèm bản trình diễn inference thật trên localhost hoặc bản ghi có nhãn rõ. Tránh mô tả phương án này là Copilot tương tác online. Xem [quyết định điều kiện tuổi và căn cứ](ELIGIBILITY.md).
+**Cổng phát hành.** Mặc định `FINPILOT_COPILOT_ENABLED=false`. Chủ dự án xác nhận nhóm sinh viên vận hành độc lập. Xem [phạm vi pháp lý và nghĩa vụ dữ liệu](ELIGIBILITY.md). Chỉ bật cờ cho môi trường đã kiểm tra điều kiện xử lý dữ liệu, cấu hình dịch vụ miễn phí và smoke test. Tài khoản đánh giá dùng quyền tài khoản thường, còn khách có thể dùng các công cụ tài chính mẫu.
+
+**Tài khoản đánh giá.** Trong Supabase **Authentication → Users → Add user → Create new user**, dùng hộp thư chức năng của nhóm, mật khẩu ngẫu nhiên riêng và xác nhận email cho tài khoản này khi tạo. Giữ nguyên yêu cầu xác nhận email cho đăng ký thường. Sau khi schema sẵn sàng, nhập ba biến `FINPILOT_EVALUATION_EMAIL`, `FINPILOT_EVALUATION_PASSWORD` và `FINPILOT_EVALUATION_SEED_DATE` (ngày ICT dạng `YYYY-MM-DD`) trong phiên terminal riêng. `node --env-file=.env.local --import tsx scripts/seed-evaluation-account.ts` chỉ kiểm tra trước. Chạy lại với `--apply` để tải giao dịch và mục tiêu mẫu. Khi chạy lại, dùng cùng ngày; script từ chối ghi đè dữ liệu khác bộ mẫu. Mở trang production, đăng nhập, thử giao dịch, tổng quan, dự báo, mô phỏng, mục tiêu, insight và Copilot. Không thử toàn bộ tám ca AI bằng tài khoản giám khảo ngay trước khi bàn giao vì dùng hết hạn mức ngày UTC. Chỉ gửi mật khẩu qua mục chỉ giám khảo nhận được. Cùng tài khoản nghĩa là cùng sổ dùng chung, cùng hạn mức, và giám khảo có thể thấy thay đổi của nhau. Giữ tài khoản hoạt động hết kỳ đánh giá. [Supabase Auth Admin](https://supabase.com/docs/reference/javascript/auth-admin-createuser)
 
 ## Biến Vercel và Auth
 
@@ -15,7 +17,7 @@ Thiết lập Next.js, Node 22, root repo, `npm ci`, `npm run build`. `vercel.js
 | Biến | Bản độc lập chỉ có công cụ tài chính mẫu | Bản Cloudflare online sau khi đủ điều kiện |
 | --- | --- | --- |
 | `FINPILOT_COPILOT_ENABLED` | `false` | `true` |
-| `FINPILOT_AUTH_ORIGIN` | Origin HTTPS riêng nếu cần | Origin HTTPS chính xác, không có dấu gạch chéo cuối |
+| `FINPILOT_AUTH_ORIGIN` | Origin HTTPS riêng nếu cần | `https://finpilot-omega-ten.vercel.app` |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Không đặt | URL và publishable key của đúng project Supabase |
 | `FINPILOT_GOOGLE_AUTH_ENABLED` | `false` | `false` để dùng email/mật khẩu |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Không đặt | ID tài khoản và token server chỉ cấp Workers AI Read/Edit trên đúng tài khoản; xác nhận gói Workers Free |
@@ -28,7 +30,7 @@ Gỡ biến cũ `FINPILOT_PUBLIC_AI_ENABLED`, `FINPILOT_CLOUDFLARE_REVIEW_ENABLE
 
 ## Supabase migration
 
-**Chỉ áp dụng sau khi chủ dự án phê duyệt đích cụ thể.** Bản công cụ mẫu không cần DB. Ba migration giữ nguyên từ aed0c7f. Repo có ba migration. Kết quả live Phase 6.4 chứng minh có thể dùng Auth và backend thử nghiệm; lịch sử migration từ xa chưa xác nhận. Môi trường RC chưa áp dụng SQL hosted trong Phase 6.5.
+**Cổng migration.** Bản công cụ mẫu không cần DB. Ba migration giữ nguyên từ aed0c7f. Kiểm tra chỉ đọc ngày 03/12/2026 với tài khoản QA trả 200 cho `savings_goals` và `42703` khi chọn metadata dự báo từ `transactions` trên Supabase cấu hình cục bộ. Xác minh đây là project production, kiểm lịch sử, drift và sao lưu trước mọi thay đổi.
 
 1. `20261130000000_create_transactions.sql` tạo bảng giao dịch, index owner, FK Auth, RLS bốn thao tác và quyền ghi theo cột.
 2. `20261201000000_create_savings_goals.sql` tạo bảng mục tiêu, FK Auth, index owner, RLS và quyền ghi theo cột.
