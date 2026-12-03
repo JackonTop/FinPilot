@@ -1,10 +1,10 @@
 # Runbook phát hành FinPilot Hackathon
 
-Hạn nộp của nhóm là **12:00 ICT ngày 03/12/2026**. Bản RC hướng đến giám khảo trưởng thành. Chủ dự án phân phối URL riêng trong hồ sơ nộp. URL riêng và email đã xác nhận không chứng minh độ tuổi.
+Mốc nội bộ của nhóm là **12:00 ICT ngày 03/12/2026**. Điều 10 của thể lệ quy định hạn nộp chính thức **23:59:59 ICT ngày 03/12/2026**. [Thể lệ](https://techday.momo.vn/assets/docs/the-le-cuoc-thi.pdf#page=3) Bản RC hướng đến giám khảo trưởng thành. Chủ dự án phân phối URL riêng trong hồ sơ nộp. URL riêng và email đã xác nhận không chứng minh độ tuổi.
 
 ## Quyết định kích hoạt
 
-Luồng sẵn sàng trên production build qua đăng ký, xác nhận email, đăng nhập và mở **Trợ lý AI**. Khi dịch vụ được bật, mọi tài khoản Supabase đã xác nhận email đều dùng được Copilot mẫu sau khi đồng ý gửi nội dung mẫu. App không có bước xác nhận tuổi, kiểm tra metadata độ tuổi, mã truy cập, duyệt thủ công, allowlist hay phụ thuộc Vercel Authentication. Cloudflare nhận nội dung mẫu và schema của một công cụ mỗi lượt. Mô phỏng và dữ liệu tài chính giả lập được tính trong FinPilot. Sổ cá nhân, email, UUID và văn bản do người dùng gõ không đi đến Cloudflare.
+Luồng sẵn sàng trên production build qua đăng ký, xác nhận email, đăng nhập và mở **Trợ lý AI**. Khi dịch vụ được bật, mọi tài khoản Supabase đã xác nhận email đều dùng được Copilot mẫu sau khi đồng ý gửi nội dung mẫu. App không có bước xác nhận tuổi, kiểm tra metadata độ tuổi, mã truy cập, duyệt thủ công, allowlist hay phụ thuộc Vercel Authentication. Cloudflare nhận nội dung mẫu và schema của một công cụ mỗi lượt. Với chế độ sổ tài khoản, Cloudflare nhận tín hiệu ý định đã lọc và schema giới hạn để lập kế hoạch công cụ. FinPilot đọc sổ theo phiên và RLS, tính và trình bày kết quả tại máy chủ. Sổ, email, UUID, bộ lọc và văn bản do người dùng gõ không đi đến Cloudflare.
 
 **Cổng phát hành.** Mặc định `FINPILOT_COPILOT_ENABLED=false`. Chủ dự án xác nhận nhóm sinh viên vận hành độc lập. Xem [phạm vi pháp lý và nghĩa vụ dữ liệu](ELIGIBILITY.md). Chỉ bật cờ cho môi trường đã kiểm tra điều kiện xử lý dữ liệu, cấu hình dịch vụ miễn phí và smoke test. Tài khoản đánh giá dùng quyền tài khoản thường, còn khách có thể dùng các công cụ tài chính mẫu.
 
@@ -17,6 +17,7 @@ Thiết lập Next.js, Node 22, root repo, `npm ci`, `npm run build`. `vercel.js
 | Biến | Bản độc lập chỉ có công cụ tài chính mẫu | Bản Cloudflare online sau khi đủ điều kiện |
 | --- | --- | --- |
 | `FINPILOT_COPILOT_ENABLED` | `false` | `true` |
+| `FINPILOT_PERSONAL_COPILOT_ENABLED` | `false` | `true` sau khi kiểm thử tính đúng dữ liệu, cô lập tài khoản và qua cổng phát hành. |
 | `FINPILOT_AUTH_ORIGIN` | Origin HTTPS riêng nếu cần | `https://finpilot-omega-ten.vercel.app` |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Không đặt | URL và publishable key của đúng project Supabase |
 | `FINPILOT_GOOGLE_AUTH_ENABLED` | `false` | `false` để dùng email/mật khẩu |
@@ -30,7 +31,7 @@ Gỡ biến cũ `FINPILOT_PUBLIC_AI_ENABLED`, `FINPILOT_CLOUDFLARE_REVIEW_ENABLE
 
 ## Supabase migration
 
-**Cổng migration.** Bản công cụ mẫu không cần DB. Ba migration giữ nguyên từ aed0c7f. Kiểm tra chỉ đọc ngày 03/12/2026 với tài khoản QA trả 200 cho `savings_goals` và `42703` khi chọn metadata dự báo từ `transactions` trên Supabase cấu hình cục bộ. Xác minh đây là project production, kiểm lịch sử, drift và sao lưu trước mọi thay đổi.
+**Cổng migration.** Bản công cụ mẫu không cần DB. Ba migration giữ nguyên từ aed0c7f. Bản nâng cấp Copilot đọc schema hiện có. Cả ba migration bên dưới đã có trong lịch sử project production. Không chạy lại migration hoặc thay đổi quyền cho bản nâng cấp này. Với dự án mới, kiểm lịch sử, drift và sao lưu trước mọi thay đổi.
 
 1. `20261130000000_create_transactions.sql` tạo bảng giao dịch, index owner, FK Auth, RLS bốn thao tác và quyền ghi theo cột.
 2. `20261201000000_create_savings_goals.sql` tạo bảng mục tiêu, FK Auth, index owner, RLS và quyền ghi theo cột.
@@ -110,4 +111,4 @@ commit;
 5. **Auth và Copilot nếu được duyệt.** Qua hai hộp thư thử, đăng ký, xác nhận, đăng nhập, khôi phục, đăng xuất và thử RLS hai chiều. Không cài metadata hoặc role reviewer. POST cùng origin không phiên, chưa xác nhận email, thiếu đồng ý, khác origin, trường tự do ngoài hợp đồng hoặc `mode=account` phải bị từ chối. Hai tài khoản bình thường phải chạy được câu hỏi mẫu và “Ngày mai mua tai nghe 750k được không?”. Kiểm ngày sai bị từ chối, VND khớp simulator, `429` có `Retry-After: 60`, Redis lỗi chặn provider, và thông báo lỗi provider. Xác nhận host thực nhận request và biến đúng scope, không log dữ liệu tài chính hoặc token.
 6. Giữ URL trong hồ sơ nộp. Kiểm quyền và URL lần cuối từ mạng ngoài nhóm; nộp hướng dẫn PDF tối đa một trang A4, ZIP nguồn, slide PDF tối đa 10 trang và MP4 tối đa 3 phút quay bản đang chạy. Duy trì truy cập đến hết TechDay. [Đề bài](https://techday.momo.vn/topic.html), [Điều 10](https://techday.momo.vn/assets/docs/the-le-cuoc-thi.pdf#page=3).
 
-**Rollback.** Khi có lỗi, chọn **Deployments → Instant Rollback** cho deployment ngay trước trên Hobby hoặc dựng lại commit ổn định với `FINPILOT_COPILOT_ENABLED=false`. Biến thay đổi chỉ tác động lần build mới. Nếu cần dừng AI ngay cả trên URL deployment cũ, thu hồi token Cloudflare dành riêng cho deployment đó và kiểm API cũ từ chối. Giữ schema cộng thêm nếu app cũ tương thích, dùng quy trình rollback DB ở trên nếu cần. [Vercel rollback](https://vercel.com/docs/instant-rollback).
+**Rollback.** Khi có lỗi, chọn **Deployments → Instant Rollback** cho deployment ngay trước trên Hobby hoặc dựng lại commit ổn định với `FINPILOT_COPILOT_ENABLED=false`. Biến thay đổi chỉ tác động lần build mới. Để phát hành lại với Copilot chỉ chạy kịch bản mẫu, giữ cờ Copilot chung và đặt `FINPILOT_PERSONAL_COPILOT_ENABLED=false`. Nếu cần dừng AI ngay cả trên URL deployment cũ, thu hồi token Cloudflare dành riêng cho deployment đó và kiểm API cũ từ chối. Giữ schema cộng thêm nếu app cũ tương thích, dùng quy trình rollback DB ở trên nếu cần. [Vercel rollback](https://vercel.com/docs/instant-rollback).

@@ -2,7 +2,8 @@ import {addVnd,getFinancialSummary} from "./calculations";
 import {isDate,maxVnd,type Transaction} from "./transactions";
 export const horizons = [7,30,60,90] as const;
 export type Horizon = typeof horizons[number];
-export type ForecastInput = {asOf:string;days:Horizon};
+type SalaryScenario={month:string;reductionPercent:number};
+export type ForecastInput = {asOf:string;days:Horizon;salaryScenario?:SalaryScenario};
 export type BalancePoint = {date:string;balanceVnd:number};
 export type Forecast = {status:"insufficient"} | {status:"ready";startingVnd:number;dailyExpenseVnd:number;oneOffExpenseCount:number; recurringCount:number; lowConfidence:boolean; points:BalancePoint[];lowest:BalancePoint;nextSalaryDate:string|null;salaryDates:string[];shortageDate:string|null};
 export type PurchaseInput = ForecastInput & {name:string;date:string;amountVnd:number;monthlyExpenseVnd?:number};
@@ -93,8 +94,10 @@ export function monthlyRecurringPatterns(entries: readonly Transaction[], asOf: 
 }
 
 export function forecastCashFlow(entries:readonly Transaction[], input:ForecastInput):Forecast {
-  const {asOf,days}=input;
+  const {asOf,days,salaryScenario}=input;
   if(!isDate(asOf)||!horizons.includes(days)) throw new RangeError("Invalid forecast range");
+  if(salaryScenario&&(!isDate(salaryScenario.month+"-01")||!Number.isInteger(salaryScenario.reductionPercent)||
+    salaryScenario.reductionPercent<1||salaryScenario.reductionPercent>100))throw new RangeError("Invalid salary scenario");
   const end=shiftDay(asOf,days);
   if(!isDate(end)) throw new RangeError("Invalid forecast end");
   const floor=shiftDay(asOf,-89);
@@ -128,8 +131,12 @@ export function forecastCashFlow(entries:readonly Transaction[], input:ForecastI
     if(!Number.isSafeInteger(value))throw new RangeError("Flow overflow");
     flows.set(date,value);
   }
+  function incomeFlow(e:Transaction,date:string,value:number){
+    return salaryScenario&&e.category==="salary"&&date.slice(0,7)===salaryScenario.month
+      ? Math.round(value*(100-salaryScenario.reductionPercent)/100) : value;
+  }
   for(const e of future)if(e.date<=end){
-    add(e.date,e.direction==="income"?e.amountVnd:-e.amountVnd);
+    add(e.date,e.direction==="income"?incomeFlow(e,e.date,e.amountVnd):-e.amountVnd);
     if(e.category==="salary")salaries.push(e.date);
   }
   const usedOverrides=new Set<string>();
@@ -146,7 +153,7 @@ export function forecastCashFlow(entries:readonly Transaction[], input:ForecastI
         row.date.slice(0,7)===date.slice(0,7)&&recurringKey(row)===key&&
         (e.frequency!=="monthly"||(row.date>=lower&&row.date<=upper)));
       if(replacement){usedOverrides.add(replacement.id);continue;}
-      add(date,e.direction==="income"?projectedVnd:-projectedVnd);
+      add(date,e.direction==="income"?incomeFlow(e,date,projectedVnd):-projectedVnd);
       if(e.category==="salary")salaries.push(date);
     }
   }

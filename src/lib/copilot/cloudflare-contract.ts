@@ -26,7 +26,7 @@ export function cloudflarePresetRequest(index:number,question:string) {
     additionalProperties:false,
   };
   return {
-    tool_choice:"required",
+    tool_choice:{type:"function",function:{name:preset.name}},
     messages:[
       {role:"system",content:`Call the sole function ${preset.name} for the following synthetic test. Use exactly the arguments ${JSON.stringify(preset.args)}. Do not answer in prose.`},
       {role:"user",content:question},
@@ -45,7 +45,7 @@ export function cloudflareBudgets(owner:string, now=new Date()){
   ];
 }
 
-export function parseCloudflareCalls(value:unknown){
+export function parseCloudflareCalls(value:unknown,allowed:readonly string[]=toolNames){
   const result=value as {choices?:{message?:{tool_calls?:unknown}}[]}|null;
   if(!Array.isArray(result?.choices)||result.choices.length!==1)return null;
   const calls=result.choices[0]?.message?.tool_calls;
@@ -54,7 +54,7 @@ export function parseCloudflareCalls(value:unknown){
   for(const call of calls){
     const name=call?.function?.name;
     const data=call?.function?.arguments;
-    if(call?.type!=="function"||!toolNames.some(tool=>tool===name)||typeof data!=="string"||data.length>1000)return null;
+    if(call?.type!=="function"||!allowed.includes(name)||typeof data!=="string"||data.length>1000)return null;
     try{
       const args=JSON.parse(data);
       if(!args||typeof args!=="object"||Array.isArray(args))return null;

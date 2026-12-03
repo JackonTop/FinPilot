@@ -1,4 +1,5 @@
 import "server-only";
+import {confirmLedgerPlan,financialPlanner,ledgerToolRequest,readLedgerPlan} from "./account-ledger";
 import {adviceText,executeTool,matchesAdvice} from "./tools";
 import {demoQuestions,type ReviewPurchase} from "./release";
 import {makeDemoLedger} from "../finance/demo";
@@ -18,17 +19,22 @@ export function cloudflareCopilotEnabled() {
   return process.env.FINPILOT_COPILOT_ENABLED === "true" && cloudflareConfigured();
 }
 
-export async function answerWithCloudflare(question: typeof demoQuestions[number], owner: string, asOf: string, signal: AbortSignal, purchase?: ReviewPurchase) {
-  if (!cloudflareConfigured()) throw new CopilotFailure("unavailable");
-  const preset = demoQuestions.indexOf(question);
-  const request=cloudflarePresetRequest(preset,question);
-  const route=cloudflarePreset(preset);
-  if(!request||!route||(purchase&&route.name!=="simulatePurchase"))throw new CopilotFailure("invalidReply");
-  const payload = JSON.stringify({model,max_tokens:640,reasoning_effort:"low",...request});
-  if (Buffer.byteLength(payload)>6500) throw new CopilotFailure("unavailable");
-  const allowed = await sharedReservation(cloudflareBudgets(owner),signal);
-  if (allowed===null) throw new LimitUnavailable();
-  if (!allowed) throw new CopilotFailure("quota");
+
+export function accountCopilotEnabled(){
+  return cloudflareCopilotEnabled()&&process.env.FINPILOT_PERSONAL_COPILOT_ENABLED==="true";
+}
+
+type ToolRequest=ReturnType<typeof ledgerToolRequest>|ReturnType<typeof confirmLedgerPlan>|NonNullable<ReturnType<typeof cloudflarePresetRequest>>;
+async function reserve(owner:string,signal:AbortSignal){
+  const allowed=await sharedReservation(cloudflareBudgets(owner),signal);
+  if(allowed===null)throw new LimitUnavailable();
+  if(!allowed)throw new CopilotFailure("quota");
+}
+
+async function callModel(request:ToolRequest,signal:AbortSignal){
+  if(!cloudflareConfigured())throw new CopilotFailure("unavailable");
+  const payload=JSON.stringify({model,max_tokens:640,reasoning_effort:"low",temperature:0,seed:42,...request});
+  if(Buffer.byteLength(payload)>6500)throw new CopilotFailure("unavailable");
 
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(18_000)]);
   let result: unknown;
@@ -45,7 +51,50 @@ export async function answerWithCloudflare(question: typeof demoQuestions[number
     if(error instanceof CopilotFailure)throw error;
     throw new CopilotFailure(deadline.aborted?"timeout":"unavailable");
   }
-  const call=parseCloudflareCalls(result)?.[0];
+  return result;
+}
+
+// Workers AI can return a planning object's arguments in the text channel.
+// Accept only the same bounded schema, then require an actual tool call before
+// using the plan. A single reservation allows at most two inferences.
+function readClassification(result:unknown){
+  const choices=(result as {choices?:unknown}|null)?.choices;
+  if(!Array.isArray(choices)||choices.length!==1)return null;
+  const message=choices[0]?.message;
+  if(choices[0]?.finish_reason!=="stop"||
+    (message?.tool_calls!==undefined&&message.tool_calls!==null&&(!Array.isArray(message.tool_calls)||message.tool_calls.length))||
+    typeof message?.content!=="string"||message.content.length>512)return null;
+  try{
+    const args=JSON.parse(message.content);
+    return args&&typeof args==="object"&&!Array.isArray(args)?{name:financialPlanner,args}:null;
+  }catch{return null;}
+}
+
+export async function selectAccountLedgerPlan(intent:Parameters<typeof ledgerToolRequest>[0],owner:string,signal:AbortSignal){
+  await reserve(owner,signal);
+  const result=await callModel(ledgerToolRequest(intent),signal);
+  const nativeCall=parseCloudflareCalls(result,[financialPlanner])?.[0];
+  const call=nativeCall??readClassification(result);
+  const plan=call?readLedgerPlan(intent,call):null;
+  if(!plan)throw new CopilotFailure("invalidReply");
+  if(!nativeCall){
+    const confirmation=confirmLedgerPlan(intent);
+    const verified=parseCloudflareCalls(await callModel(confirmation,signal))?.[0];
+    if(!verified||verified.name!==confirmation.tool_choice.function.name||Object.keys(verified.args).length){
+      throw new CopilotFailure("invalidReply");
+    }
+  }
+  return plan;
+}
+
+export async function answerWithCloudflare(question: typeof demoQuestions[number], owner: string, asOf: string, signal: AbortSignal, purchase?: ReviewPurchase) {
+  if (!cloudflareConfigured()) throw new CopilotFailure("unavailable");
+  const preset = demoQuestions.indexOf(question);
+  const request=cloudflarePresetRequest(preset,question);
+  const route=cloudflarePreset(preset);
+  if(!request||!route||(purchase&&route.name!=="simulatePurchase"))throw new CopilotFailure("invalidReply");
+  await reserve(owner,signal);
+  const call=parseCloudflareCalls(await callModel(request,signal))?.[0];
   if(!call||!matchesCloudflarePreset(preset,call.name,call.args))throw new CopilotFailure("invalidReply");
   const context={asOf,entries:makeDemoLedger(asOf),goals:makeDemoGoals(asOf)};
   const facts=await executeTool(context,call.name,purchase??call.args);

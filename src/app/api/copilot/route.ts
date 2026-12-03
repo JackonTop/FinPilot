@@ -4,7 +4,10 @@ import {vietnamToday} from "@/lib/finance/transactions";
 import {CopilotFailure} from "@/lib/copilot/gemini";
 import {LimitUnavailable} from "@/lib/copilot/shared-limit";
 import {confirmedCopilotOwner,demoQuestions,parseDemoQuestion,parseReviewPurchase} from "@/lib/copilot/release";
-import {answerWithCloudflare,cloudflareCopilotEnabled} from "@/lib/copilot/cloudflare";
+import {accountCopilotEnabled,answerWithCloudflare,cloudflareCopilotEnabled,selectAccountLedgerPlan} from "@/lib/copilot/cloudflare";
+import {answerAccountQuestion,parseLedgerQuestion} from "@/lib/copilot/account-ledger";
+import {manageGoals} from "@/app/goal-actions";
+import {loadAccountLedger} from "@/lib/supabase/ledger";
 import {createSupabaseServerClient} from "@/lib/supabase/server";
 
 export const runtime="nodejs";
@@ -35,8 +38,11 @@ export async function POST(request:NextRequest){
   }
   if(!cloudflareCopilotEnabled())return reply({error:"Copilot chưa được bật cho môi trường này."},403);
   const body=await readBody(request).catch(()=>null) as Record<string,unknown>|null;
-  if(body?.mode!=="demo"||body?.consent!==true){
-    return reply({error:"Copilot chỉ dùng dữ liệu giả lập và cần sự đồng ý trước khi gửi câu hỏi."},403);
+  if((body?.mode!=="demo"&&body?.mode!=="account")||body.consent!==true){
+    return reply({error:"Hãy chọn sổ và đồng ý trước khi gửi câu hỏi."},403);
+  }
+  if(body.mode==="account"&&!accountCopilotEnabled()){
+    return reply({error:"Copilot cho sổ tài khoản chưa được bật."},403);
   }
   try{
     const auth=await createSupabaseServerClient();
@@ -45,6 +51,20 @@ export async function POST(request:NextRequest){
     if(!owner)return reply({error:"Hãy đăng nhập bằng tài khoản đã xác nhận email để dùng Copilot."},403);
 
     const asOf=vietnamToday();
+    if(body.mode==="account"){
+      const {expectedOwner,...query}=body;
+      if(expectedOwner!==owner)return reply({error:"Phiên Copilot thuộc tài khoản khác. Hãy mở lại sổ đang đăng nhập."},403);
+      const question=parseLedgerQuestion(query,asOf);
+      if(!question)return reply({error:"Chưa nhận diện được câu hỏi hoặc bộ lọc. Hãy thử câu hỏi mẫu, ngày theo dạng ngày/tháng/năm hoặc một khoản mua có số tiền."},400);
+      const plan=await selectAccountLedgerPlan(question.intent,owner,request.signal);
+      const ledger=await loadAccountLedger(owner);
+      if(!ledger.ok)return reply({error:"Không thể đọc sổ tài khoản. Kiểm tra phiên đăng nhập rồi thử lại."},503);
+      const goals=plan.includes("goals")?await manageGoals(owner,{kind:"list"}):null;
+      if(goals&&!goals.ok)return reply({error:"Không thể đọc mục tiêu tiết kiệm trong phiên hiện tại."},503);
+      const answer=await answerAccountQuestion(question,ledger.data.entries,asOf,plan,goals?.data);
+      if(!answer)throw new CopilotFailure("invalidReply");
+      return reply(answer);
+    }
     const purchase=parseReviewPurchase(body);
     if(purchase?.date&&(purchase.date<=asOf||purchase.date>shiftDay(asOf,60))){
       return reply({error:"Chọn ngày mua từ ngày mai đến 60 ngày tới."},400);

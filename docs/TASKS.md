@@ -135,3 +135,9 @@ Production Chrome covered Copilot consent and reset, layouts at 390, 768 and 144
 - Ưu tiên tài khoản Supabase thường xác nhận sẵn, dữ liệu giả lập và Copilot mẫu. Giữ workspace tài chính mẫu cho khách. [Quyết định về chủ thể vận hành](ELIGIBILITY.md) và [cách nạp dữ liệu](SUBMISSION.md#quyết-định-kích-hoạt) ghi rõ điều kiện phát hành và giới hạn của tài khoản dùng chung.
 - Kiểm tra chỉ đọc xác nhận Auth thường và bảng mục tiêu phản hồi, nhưng backend cấu hình cho QA thiếu metadata dự báo. Cần xác nhận project đích, sao lưu và so khớp lịch sử trước khi áp dụng migration bổ sung. Kiểm tra website đang chạy cho thấy các trang demo phản hồi 200, API Copilot khách trả 403 và bộ header vẫn thuộc bản cũ.
 - Chạy lại đầy đủ 45 unit test, lint, typecheck và build. Hai bài E2E localhost đều xác nhận Supabase RLS và Upstash 429 thật. Lần đầu có hai 502 từ bước xác minh kết quả AI, lần hai đạt 8/8. Cần lặp smoke AI trên website sau khi deploy.
+
+## Copilot đọc sổ tài khoản cho bản nộp
+
+- API kiểm tra tài khoản đã xác nhận email, origin, đồng ý, giới hạn Upstash và tài khoản dự kiến của giao diện. Dashboard và Copilot đọc cùng sổ từ Supabase với RLS hiện có. Không thêm migration hay quyền ghi cho Copilot.
+- Câu hỏi tiếng Việt được chuyển thành mô tả ý định giới hạn. Workers AI chọn phép phân tích có cấu trúc. FinPilot xác thực kế hoạch, chạy các phép tính và dựng kết quả ngay trên server. Câu hỏi gốc, ghi chú, số tiền hoặc ngày từ prompt, giao dịch, mục tiêu và định danh không được gửi ra nhà cung cấp.
+- Copilot giữ một tình huống ngắn trong phiên giao diện để đổi giá hoặc ngày mua và điều chỉnh tỷ lệ giảm lương giả định. Số liệu thực tế, dự báo và mô phỏng được ghi nhãn riêng. Bật sổ tài khoản bằng cờ riêng chỉ sau kiểm thử phát hành.

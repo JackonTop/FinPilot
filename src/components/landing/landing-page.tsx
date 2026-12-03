@@ -58,7 +58,7 @@ const questions = [
   ["Bản mẫu có xuất hiện trong sổ cá nhân không?", "Giao dịch và mục tiêu mẫu được lưu riêng trong trình duyệt. Khi bạn đăng nhập, sổ cá nhân hiển thị dữ liệu của tài khoản đó."],
   ["FinPilot có kết nối ngân hàng hay chuyển tiền không?", "Hiện bạn ghi giao dịch vào sổ. Mô phỏng khoản mua chỉ tính tác động lên dự báo và không thực hiện giao dịch."],
   ["Dự báo được tính như thế nào?", "FinPilot dùng số dư đã ghi nhận, lịch sử chi tiêu và các khoản định kỳ nhận diện được. Dự báo là ước tính và có thể thay đổi khi bạn cập nhật sổ."],
-  ["Copilot nhận những dữ liệu nào?", "Copilot dùng dữ liệu tài chính giả lập. Cloudflare Workers AI nhận câu hỏi mẫu và khai báo công cụ. Sổ cá nhân không dùng cho Copilot."],
+  ["Copilot nhận những dữ liệu nào?", "Trong bản mẫu, Cloudflare Workers AI nhận câu hỏi do FinPilot định sẵn. Khi dùng Copilot trong sổ tài khoản, Cloudflare chỉ nhận yêu cầu chọn công cụ. Câu hỏi bạn gõ và dữ liệu sổ được xử lý trên máy chủ FinPilot."],
 ];
 
 export function LandingPage() {
@@ -166,7 +166,7 @@ export function LandingPage() {
           <div><p className="marketing-kicker"><ShieldCheck aria-hidden="true" size={17}/> Quyền riêng tư</p><h2>Bản mẫu và sổ cá nhân là hai không gian riêng.</h2></div>
           <dl>
             <div><dt><FlaskConical aria-hidden="true"/> Bản mẫu</dt><dd>Bạn có thể thử ngay. Thay đổi trong sổ mẫu lưu trên trình duyệt và không được nhập vào tài khoản.</dd></div>
-            <div><dt><LockKeyhole aria-hidden="true"/> Sổ cá nhân</dt><dd>Sổ chỉ mở với phiên đăng nhập hợp lệ. Buổi trình diễn Copilot dùng số liệu giả lập. Xử lý sổ cá nhân bằng AI đang tắt.</dd></div>
+            <div><dt><LockKeyhole aria-hidden="true"/> Sổ cá nhân</dt><dd>Sổ chỉ mở với phiên đăng nhập hợp lệ. Copilot chỉ đọc sổ và tính số liệu trong FinPilot. Tài khoản đánh giá có sổ riêng chứa dữ liệu giả lập.</dd></div>
           </dl>
         </div>
       </section>

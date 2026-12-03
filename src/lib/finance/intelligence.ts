@@ -1,4 +1,4 @@
-import { addVnd, getFinancialSummary, getSpendingByCategory } from "./calculations";
+import { addVnd, getFinancialSummary, getSpendingByCategory, type FinancialPeriod } from "./calculations";
 import { shiftDay, shiftMonth } from "./predictive";
 import type { Transaction } from "./transactions";
 
@@ -12,11 +12,19 @@ export function alignedMonths(asOf: string) {
 }
 
 export function analyzeSpending(entries: readonly Transaction[], asOf: string) {
-  const periods = alignedMonths(asOf);
-  const { current, previous } = periods;
+  const { current, previous } = alignedMonths(asOf);
+  return compareSpendingPeriods(entries, current, previous);
+}
+
+export function isSpendingOutlier({previousVnd,deltaVnd}:{previousVnd:number;deltaVnd:number}) {
+  return previousVnd===0 ? deltaVnd>=500_000 : deltaVnd>=100_000 && deltaVnd/previousVnd>=0.5;
+}
+
+export function compareSpendingPeriods(entries:readonly Transaction[],current:FinancialPeriod,previous:FinancialPeriod,baseline:readonly Transaction[]=entries) {
+  const periods={current,previous};
   // The ledger cannot prove coverage, but entries beginning after the comparison
   // window cannot establish its baseline.
-  if (!entries.some(entry => entry.date <= previous.from)) return { ...periods, comparison: null };
+  if (!baseline.some(entry => entry.date <= previous.from)) return { ...periods, comparison: null };
   const recent = getFinancialSummary(entries, current);
   const prior = getFinancialSummary(entries, previous);
   const currentCategories = getSpendingByCategory(entries, current);
@@ -27,8 +35,7 @@ export function analyzeSpending(entries: readonly Transaction[], asOf: string) {
     const previousVnd = priorCategories.find(entry => entry.category === category)?.amountVnd ?? 0;
     return { category, previousVnd, currentVnd, deltaVnd: currentVnd - previousVnd };
   }).sort((a, b) => b.deltaVnd - a.deltaVnd || a.category.localeCompare(b.category));
-  const outlier = changes.find(change => change.previousVnd === 0 ? change.deltaVnd >= 500_000 :
-    change.deltaVnd >= 100_000 && change.deltaVnd / change.previousVnd >= 0.5) ?? null;
+  const outlier = changes.find(isSpendingOutlier) ?? null;
   return { ...periods, comparison: { recent, prior, changes, outlier,
     expenseDeltaVnd: recent.expensesVnd - prior.expensesVnd,
     incomeDeltaVnd: recent.incomeVnd - prior.incomeVnd } };
