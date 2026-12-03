@@ -1,7 +1,6 @@
 
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {randomUUID} from "node:crypto";
 import {setTimeout as wait} from "node:timers/promises";
 import {parseReviewPurchaseQuestion} from "../src/lib/copilot/release";
 
@@ -40,24 +39,6 @@ async function readOwnerRows(account: Account, table: string, owner: string) {
   return await result.json() as {id:string}[];
 }
 
-// Scope this loopback suite's counters without clearing or weakening any live quota.
-const isolatedUpstash = `
-const fetchFromNode = globalThis.fetch;
-const endpoint = new URL(process.env.UPSTASH_REDIS_REST_URL).href;
-globalThis.fetch = (input, init) => {
-  if (String(input) === endpoint && typeof init?.body === "string") {
-    const command = JSON.parse(init.body);
-    if (command[0] === "EVAL" && Number.isSafeInteger(command[2])) {
-      for (let index = 3; index < 3 + command[2]; index++) {
-        command[index] += ":qa:" + process.env.FINPILOT_QA_RUN;
-      }
-      return fetchFromNode(input, { ...init, body: JSON.stringify(command) });
-    }
-  }
-  return fetchFromNode(input, init);
-};
-`;
-
 async function main() {
   const [first,second]=await Promise.all([signIn(1),signIn(2)]);
   assert.ok(first.id!==second.id);
@@ -70,11 +51,10 @@ async function main() {
     console.log((own.some(rows=>rows.length)?"PASS":"INCONCLUSIVE (no owned fixture rows)")+" — Supabase read isolation for "+table);
   }
 
-  const preload = "data:text/javascript;base64," + Buffer.from(isolatedUpstash).toString("base64");
-  const server=spawn(process.execPath,["--import",preload,"node_modules/next/dist/bin/next","start","-H","localhost","-p","38810"],{
+  const server=spawn(process.execPath,["node_modules/next/dist/bin/next","start","-H","localhost","-p","38810"],{
     stdio:["ignore","ignore","inherit"],
     env:{...process.env,NODE_ENV:"production",FINPILOT_PREVIEW:"0",FINPILOT_AUTH_ORIGIN:origin,
-      FINPILOT_COPILOT_ENABLED:"true",FINPILOT_QA_RUN:randomUUID(),VERCEL:"1",VERCEL_ENV:"production"},
+      FINPILOT_COPILOT_ENABLED:"true",FINPILOT_PERSONAL_COPILOT_ENABLED:"false",VERCEL:"1",VERCEL_ENV:"preview"},
   });
   const base={mode:"demo",consent:true,preset:2};
   const call=(body:object,cookie?:string,requestOrigin=origin)=>fetch(origin+"/api/copilot",{
@@ -139,8 +119,11 @@ async function main() {
       if(index===1){
         const blocked=await call(base,first.cookie);
         assert.equal(blocked.status,429,"Real Upstash third-call denial");
-        assert.equal(blocked.headers.get("retry-after"),"60");
-        console.log("PASS — live Upstash quota (429, Retry-After 60)");
+        const limit=await blocked.json();
+        const retry=Number(blocked.headers.get("retry-after"));
+        assert.equal(limit.code,"account_minute");
+        assert.ok(retry>0&&retry<=60&&Date.parse(limit.retryAt)>Date.now());
+        console.log("PASS — live Upstash account minute quota and actual retry time");
       }
       if(index===3)await wait(61_000);
     }

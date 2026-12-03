@@ -35,14 +35,20 @@ export function cloudflarePresetRequest(index:number,question:string) {
   };
 }
 
-export function cloudflareBudgets(owner:string, now=new Date()){
+export function nextUtcDay(now:Date){
+  return Date.parse(now.toISOString().slice(0,10))+86_400_000;
+}
+
+export function cloudflareBudgets(owner:string, now=new Date(), production=process.env.VERCEL_ENV==="production"){
   const day=now.toISOString().slice(0,10);
+  const seconds=Math.ceil((nextUtcDay(now)-now.getTime())/1000);
+  const prefix=production?"cloudflare:":"cloudflare:qa:";
   return [
-    {key:"cloudflare:minute",max:8,seconds:60},
-    {key:"cloudflare:day:"+day,max:45,seconds:86_400},
-    {key:"cloudflare:user:minute:"+owner,max:2,seconds:60},
-    {key:"cloudflare:user:day:"+day+":"+owner,max:8,seconds:86_400},
-  ];
+    {key:prefix+"minute",max:production?20:8,seconds:60,scope:"global",window:"minute"},
+    {key:prefix+"day:"+day,max:production?100:20,seconds,scope:"global",window:"day"},
+    {key:prefix+"user:minute:"+owner,max:production?10:2,seconds:60,scope:"account",window:"minute"},
+    {key:prefix+"user:day:"+day+":"+owner,max:production?50:8,seconds,scope:"account",window:"day"},
+  ] as const;
 }
 
 export function parseCloudflareCalls(value:unknown,allowed:readonly string[]=toolNames){

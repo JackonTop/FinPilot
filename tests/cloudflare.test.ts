@@ -54,11 +54,16 @@ test("each release preset exposes only its own constrained tool and fixed argume
 });
 
 test("Cloudflare enforces separate per-user and global UTC daily budgets",()=>{
-  const before=cloudflareBudgets("a",new Date("2026-12-02T23:59:59Z"));
-  const after=cloudflareBudgets("a",new Date("2026-12-03T00:00:00Z"));
-  const other=cloudflareBudgets("b",new Date("2026-12-02T23:59:59Z"));
+  const before=cloudflareBudgets("a",new Date("2026-12-02T23:59:59Z"),true);
+  const after=cloudflareBudgets("a",new Date("2026-12-03T00:00:00Z"),true);
+  const other=cloudflareBudgets("b",new Date("2026-12-02T23:59:59Z"),true);
   assert.deepEqual(before.slice(0,2),other.slice(0,2));
   assert.notEqual(before[2].key,other[2].key);
   assert.notEqual(before[1].key,after[1].key);
-  assert.deepEqual(before.map(b=>b.max),[8,45,2,8]);
+  assert.deepEqual(before.map(b=>b.max),[20,100,10,50]);
+  assert.deepEqual(before.map(b=>b.seconds),[60,1,60,1]);
+  assert.equal(after[1].seconds,86_400);
+  const qa=cloudflareBudgets("a",new Date("2026-12-02T23:59:59Z"),false);
+  assert(qa.every((budget,index)=>budget.key!==before[index].key));
+  assert.equal(qa[1].max,20);
 });

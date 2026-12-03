@@ -4,7 +4,8 @@ import {adviceText,executeTool,matchesAdvice} from "./tools";
 import {demoQuestions,type ReviewPurchase} from "./release";
 import {makeDemoLedger} from "../finance/demo";
 import {makeDemoGoals} from "../finance/demo-goals";
-import {sharedReservation,LimitUnavailable} from "./shared-limit";
+import {reserveSharedBudget,LimitUnavailable} from "./shared-limit";
+import {appRateLimit,CopilotRateLimit,providerRateLimit} from "./rate-limit";
 import {CopilotFailure} from "./gemini";
 import {parseCloudflareCalls,cloudflareBudgets,cloudflarePreset,cloudflarePresetRequest,matchesCloudflarePreset} from "./cloudflare-contract";
 
@@ -26,9 +27,11 @@ export function accountCopilotEnabled(){
 
 type ToolRequest=ReturnType<typeof ledgerToolRequest>|ReturnType<typeof confirmLedgerPlan>|NonNullable<ReturnType<typeof cloudflarePresetRequest>>;
 async function reserve(owner:string,signal:AbortSignal){
-  const allowed=await sharedReservation(cloudflareBudgets(owner),signal);
-  if(allowed===null)throw new LimitUnavailable();
-  if(!allowed)throw new CopilotFailure("quota");
+  const now=new Date();
+  const budgets=cloudflareBudgets(owner,now);
+  const reservation=await reserveSharedBudget(budgets,signal);
+  if(!reservation)throw new LimitUnavailable();
+  if(!reservation.allowed)throw appRateLimit(budgets,reservation.blocks,now)??new LimitUnavailable();
 }
 
 async function callModel(request:ToolRequest,signal:AbortSignal){
@@ -43,12 +46,15 @@ async function callModel(request:ToolRequest,signal:AbortSignal){
       method:"POST",headers:{"Authorization":`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,"Content-Type":"application/json"},
       body:payload,signal:deadline,redirect:"error",cache:"no-store",
     });
-    if(response.status===429)throw new CopilotFailure("quota");
+    if(response.status===429){
+      const body:unknown=await response.json().catch(()=>null);
+      throw providerRateLimit(body,response.headers.get("Retry-After"));
+    }
     if(response.status===408||response.status===504)throw new CopilotFailure("timeout");
     if(!response.ok)throw new CopilotFailure("unavailable");
     result=await response.json();
   }catch(error){
-    if(error instanceof CopilotFailure)throw error;
+    if(error instanceof CopilotFailure||error instanceof CopilotRateLimit)throw error;
     throw new CopilotFailure(deadline.aborted?"timeout":"unavailable");
   }
   return result;

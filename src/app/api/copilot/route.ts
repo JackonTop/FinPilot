@@ -3,6 +3,7 @@ import {shiftDay} from "@/lib/finance/predictive";
 import {vietnamToday} from "@/lib/finance/transactions";
 import {CopilotFailure} from "@/lib/copilot/gemini";
 import {LimitUnavailable} from "@/lib/copilot/shared-limit";
+import {CopilotRateLimit,describeRateLimit} from "@/lib/copilot/rate-limit";
 import {confirmedCopilotOwner,demoQuestions,parseDemoQuestion,parseReviewPurchase} from "@/lib/copilot/release";
 import {accountCopilotEnabled,answerWithCloudflare,cloudflareCopilotEnabled,selectAccountLedgerPlan} from "@/lib/copilot/cloudflare";
 import {answerAccountQuestion,parseLedgerQuestion} from "@/lib/copilot/account-ledger";
@@ -13,8 +14,8 @@ import {createSupabaseServerClient} from "@/lib/supabase/server";
 export const runtime="nodejs";
 export const maxDuration=60;
 
-function reply(data:object,status=200){
-  return NextResponse.json(data,{status,headers:{"Cache-Control":"private, no-store",...(status===429?{"Retry-After":"60"}:{})}});
+function reply(data:object,status=200,retryAfter?:number){
+  return NextResponse.json(data,{status,headers:{"Cache-Control":"private, no-store",...(retryAfter===undefined?{}:{"Retry-After":String(retryAfter)})}});
 }
 const invalid="Câu hỏi không hợp lệ. Hãy dùng câu hỏi mẫu hoặc nhập một khoản mua giả định.";
 
@@ -73,8 +74,11 @@ export async function POST(request:NextRequest){
     if(!question)return reply({error:invalid},400);
     return reply(await answerWithCloudflare(question,owner,asOf,request.signal,purchase??undefined));
   }catch(error){
+    if(error instanceof CopilotRateLimit){
+      const {data,retryAfter}=describeRateLimit(error);
+      return reply(data,429,retryAfter);
+    }
     if(error instanceof CopilotFailure){
-      if(error.kind==="quota")return reply({error:"Trợ lý đã chạm giới hạn lượt gọi. Vui lòng thử lại sau."},429);
       if(error.kind==="timeout")return reply({error:"Trợ lý phản hồi quá lâu. Vui lòng thử lại."},504);
       if(error.kind==="invalidReply")return reply({error:"Chưa xác minh được câu trả lời từ công cụ tài chính."},502);
     }
