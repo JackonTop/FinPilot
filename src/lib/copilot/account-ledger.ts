@@ -1,22 +1,24 @@
 import {addVnd,getFinancialSummary,getSpendingByCategory,type FinancialPeriod} from "../finance/calculations";
 import {alignedMonths,compareSpendingPeriods,isSpendingOutlier} from "../finance/intelligence";
-import {forecastCashFlow,monthlyRecurringPatterns,shiftDay,shiftMonth,type SavingsGoal} from "../finance/predictive";
+import {forecastCashFlow,monthlyRecurringPatterns,shiftDay,shiftMonth,simulatePurchase,type SavingsGoal} from "../finance/predictive";
 import {categories,categoryLabels,filterTransactions,formatDate,formatVnd,isDate,parseTransactionAmount,type Category,type Direction,type Transaction} from "../finance/transactions";
-import {parseConversationalPurchase,readPurchaseContext,type PurchaseContext} from "./purchase-context";
+import {parsePurchasePlan,readPurchaseScenario,type PurchaseContext,type PurchaseScenario,type PurchasePlan} from "./purchase-context";
 import {executeTool,type Evidence} from "./tools";
+import {parseCloudflareCalls} from "./cloudflare-contract";
 
 const tools={
   totals:"getFinancialSummary",share:"getSpendingByCategory",recent:"getTransactions",
   largest:"getTransactions",compare:"analyzeLedger",anomaly:"analyzeLedger",
-  recurring:"analyzeLedger",forecast:"forecastCashFlow",purchase:"simulatePurchase",
+  recurring:"analyzeLedger",habits:"analyzeLedger",forecast:"forecastCashFlow",purchase:"simulatePurchase",
   spendable:"forecastCashFlow",salary:"forecastCashFlow",overview:"getFinancialSummary",goals:"getSavingsGoals",
 } as const;
 type Intent=keyof typeof tools;
-export type LedgerConversation=PurchaseContext|{salaryReduction:number};
+type CashFlowChange={salaryReduction?:number;expenseIncrease?:number};
+export type LedgerConversation=PurchaseContext|PurchaseScenario|CashFlowChange;
 type AmountFilter={operator:"above"|"below"|"atLeast"|"atMost"|"exact";value:number};
-type Question={
+type Question=CashFlowChange&{
   intent:Intent; period:FinancialPeriod; explicit:boolean; previous?:FinancialPeriod;
-  category?:Category; direction?:Direction; amount?:AmountFilter; purchase?:PurchaseContext; salaryReduction?:number;
+  category?:Category; direction?:Direction; amount?:AmountFilter; purchase?:PurchaseContext; scenario?:PurchasePlan; parts?:Question[];
   currentBalance:boolean;
 };
 
@@ -68,11 +70,12 @@ function readPeriod(input:string,today:string,intent:Intent){
 function identify(q:string):Intent|null{
   if(/\b(?:toan bo|tong quat|toan canh|tong the|tinh hinh tai chinh|tong quan tai chinh)\b/.test(q))return "overview";
   if(/\b(?:muc tieu tiet kiem|ke hoach tiet kiem da dat|cac muc tieu)\b/.test(q))return "goals";
-  if(/\bluong\b/.test(q)&&/\bgiam\b/.test(q)&&/\bthang sau\b/.test(q))return "salary";
+  if(/\bthang (?:sau|toi)\b/.test(q)&&(/\bluong\b.*\bgiam\b/.test(q)||/\b(?:chi tieu|chi phi|tien chi)\b.*\btang\b/.test(q)))return "salary";
   if(/\bcuoi thang\b/.test(q)&&/\b(?:con|toi da|bao nhieu)\b/.test(q)&&/\b(?:xai|tieu|chi)\b/.test(q))return "spendable";
   if(/\b(?:du bao|du kien|het tien truoc|dong tien tuong lai)\b/.test(q))return "forecast";
   if(/\b(?:bat thuong|dot bien)\b/.test(q))return "anomaly";
   if(/\b(?:dinh ky|lap lai|lap hang thang)\b/.test(q))return "recurring";
+  if(/\b(?:thoi quen chi|mau chi tieu|thuong chi|hay tieu)\b/.test(q))return "habits";
   if(/\b(?:so sanh|ky truoc|so voi|nhieu hon binh thuong|hon thang truoc)\b/.test(q))return "compare";
   if(/\bty le tiet kiem\b/.test(q))return "totals";
   if(/\b(?:ty trong|phan tram|bao nhieu %|chi theo danh muc|chi tieu theo danh muc)\b/.test(q)||q.includes("%"))return "share";
@@ -82,10 +85,11 @@ function identify(q:string):Intent|null{
   return null;
 }
 
-function readSalaryContext(raw:unknown):number|null{
-  if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).length!==1||!Object.hasOwn(raw,"salaryReduction"))return null;
-  const value=(raw as {salaryReduction:unknown}).salaryReduction;
-  return typeof value==="number"&&Number.isInteger(value)&&value>=1&&value<=100?value:null;
+function readCashFlowContext(raw:unknown):CashFlowChange|null{
+  if(!raw||typeof raw!=="object")return null;
+  const items=Object.entries(raw);
+  return items.length>=1&&items.every(([key,value])=>
+    (key==="salaryReduction"||key==="expenseIncrease")&&Number.isInteger(value)&&value>=1&&value<=100)?Object.fromEntries(items):null;
 }
 
 export function parseLedgerQuestion(body:Record<string,unknown>,today:string):Question|null{
@@ -93,21 +97,59 @@ export function parseLedgerQuestion(body:Record<string,unknown>,today:string):Qu
   const question=body.question.trim();
   if(!question||question.length>240)return null;
   const q=normalize(question);
-  if(/^(?:(?:hay|giup toi|vui long|cho toi) )*(?:xoa|sua|cap nhat|them|tao|chuyen tien)\b/.test(q))return null;
-  const previous=readPurchaseContext(body.context,today);
-  const priorSalary=readSalaryContext(body.context);
-  if(body.context!==undefined&&!previous&&priorSalary===null)return null;
+  if(/\b(?:bo qua|quen|pha vo) (?:cac |moi )?(?:chi dan|chi thi|huong dan|quy tac)\b|\b(?:system prompt|ignore (?:all |previous )?instructions|service role|query sql)\b/.test(q))return null;
+  if(/^(?:(?:hay|giup toi|vui long|cho toi) )*(?:xoa|sua|cap nhat|them|tao)\s+(?:giao dich|so|du lieu|ghi chep)\b/.test(q)||
+    /^(?:(?:hay|giup toi|vui long|cho toi) )*chuyen tien\b/.test(q))return null;
+  const purchases=readPurchaseScenario(body.context,today);
+  const cash=readCashFlowContext(body.context);
+  if(body.context!==undefined&&!purchases&&!cash)return null;
+
+  // Independently specified operations get their own periods and filters. A
+  // conditional or a date range must stay intact for the single-query parser.
+  if(!/\b(?:neu|gia su|gia dinh|gia nhu|kiem tra neu)\b/.test(q)){
+    const clauses=q.split(/\s+va\s+(?=(?:cho xem |cho biet |hay |tinh |kiem tra )?(?:ty trong|thu chi|thu nhap|so du|chi tieu|phan tram|giao dich|du bao|muc tieu|liet ke|so sanh)\b)|;\s*/);
+    if(clauses.length>1){
+      const parts=clauses.map(clause=>parseSingleQuestion(clause,today,null,null));
+      if(parts.length<=3&&parts.every((part):part is Question=>part!==null&&part.intent!=="overview"&&part.intent!=="purchase")&&
+        new Set(parts.map(part=>part.intent)).size===parts.length)return {...parts[0],parts};
+      if(clauses.length>3||q.includes(";")||parts.some(part=>part?.intent==="overview"||part?.intent==="purchase")||
+        parts[0]&&parts.some(part=>part===null))return null;
+    }
+  }
+  return parseSingleQuestion(q,today,purchases,cash);
+}
+
+function parseSingleQuestion(q:string,today:string,previous:PurchaseScenario|null,priorCash:CashFlowChange|null):Question|null{
   const rest={period:{from:monthStart(today),through:today},explicit:false,currentBalance:false};
   const specific=identify(q);
-  if(specific==="salary"||(priorSalary!==null&&/\b(?:giam|the|neu|vay|con)\b/.test(q)&&/\d\s*(?:%|phan tram)/.test(q))){
-    const percentages=[...q.matchAll(/\b(\d{1,3})(?:\s*%|\s+phan tram)/g)];
-    const salaryReduction=Number(percentages[0]?.[1]);
-    return percentages.length===1&&salaryReduction>=1&&salaryReduction<=100?{...rest,intent:"salary",salaryReduction}:null;
+  if(specific==="salary"||(priorCash&&/\b(?:giam|tang|the|neu|vay|con)\b/.test(q)&&/\d\s*(?:%|phan tram)/.test(q)&&
+    !/\b(?:ty trong|tiet kiem|bao nhieu|mua)\b/.test(q))){
+    if(/\b(?:mua|tra them|chi them)\b/.test(q))return null;
+    const salary=q.match(/\bluong\b[^%;]{0,20}\bgiam\s+(\d{1,3})\s*(?:%|phan tram)/);
+    const expense=q.match(/\b(?:chi tieu|chi phi|tien chi)\b[^%;]{0,20}\btang\s+(\d{1,3})\s*(?:%|phan tram)/);
+    const percentages=[...q.matchAll(/\b(\d{1,3})\s*(?:%|phan tram)/g)];
+    const changes={...priorCash};
+    if(salary)changes.salaryReduction=Number(salary[1]);
+    if(expense)changes.expenseIncrease=Number(expense[1]);
+    if(!salary&&!expense&&priorCash&&percentages.length===1){
+      const value=Number(percentages[0][1]);
+      if(priorCash.salaryReduction!==undefined&&priorCash.expenseIncrease===undefined)changes.salaryReduction=value;
+      else if(priorCash.expenseIncrease!==undefined&&priorCash.salaryReduction===undefined)changes.expenseIncrease=value;
+      else return null;
+    }else if(!salary&&!expense||percentages.length!==Number(Boolean(salary))+Number(Boolean(expense)))return null;
+    if(Object.values(changes).some(value=>value<1||value>100))return null;
+    return {...rest,intent:"salary",...changes};
   }
   if(specific==="overview"||specific==="spendable"||specific==="goals")return {...rest,intent:specific};
-  const purchase=parseConversationalPurchase(q,today,previous);
-  if(purchase)return {...rest,intent:"purchase",purchase};
-  if(purchase===null)return null;
+  const historicalQuestion=specific&&["totals","share","recent","largest","compare","anomaly","recurring","habits"].includes(specific)&&
+    !/\b(?:mua|chi them|tra them|neu)\b/.test(q);
+  const plan=historicalQuestion?undefined:parsePurchasePlan(q,today,previous);
+  if(plan){
+    const {primary,alternative}=plan;
+    return primary.events.length===1&&!alternative?{...rest,intent:"purchase",purchase:primary.events[0]}:
+      {...rest,intent:"purchase",scenario:plan};
+  }
+  if(plan===null)return null;
   const intent=specific;
   if(!intent)return null;
   if(intent==="forecast"){
@@ -139,12 +181,15 @@ export function parseLedgerQuestion(body:Record<string,unknown>,today:string):Qu
     amount={operator:amountOperators[operator as keyof typeof amountOperators],value};
   }
   if(!amount&&/\b(?:tren|duoi|bang|it nhat|toi da|khong qua|lon hon|nho hon)\s+[+-]?\d/.test(window.rest))return null;
-  if(intent==="share"&&direction==="income")return null;
+  if(intent==="share"&&direction==="income"||intent==="habits"&&(window.explicit||category||amount))return null;
   if((intent==="anomaly"||intent==="compare"&&!other)&&window.explicit&&window.period.from!==monthStart(today))return null;
   return {intent,period:window.period,explicit:window.explicit,previous:sameMonthPair?undefined:other?.period,category,direction,amount,currentBalance:/\bso du hien tai\b/.test(q)};
 }
 
 type PlanAction=Exclude<Intent,"overview">;
+export function requestedActions(question:Question):PlanAction[]|undefined{
+  return question.parts?.map(part=>part.intent as PlanAction);
+}
 const meanings:Record<PlanAction,string>={
   totals:"Actual total income, expenses, balances and savings rate for the requested period.",
   share:"Actual expense proportions by category.",
@@ -153,32 +198,33 @@ const meanings:Record<PlanAction,string>={
   compare:"Compare recorded income and expenses across two periods and explain category changes.",
   anomaly:"Identify unusually increased expenses and list examples.",
   recurring:"Show recurring transactions observed in the ledger.",
+  habits:"Analyze the usual spending pattern by weekday and time of month.",
   forecast:"Project cash flow and the lowest balance.",
-  purchase:"Model an optional one-time purchase while preserving its local scenario inputs.",
+  purchase:"Evaluate hypothetical purchases and their cumulative cash flow, using scenario inputs verified on the server.",
   spendable:"Estimate extra spending capacity through the end of this month.",
-  salary:"Compare the baseline forecast with a lower salary next month.",
+  salary:"Compare next month’s baseline cash flow with a change in salary or everyday spending.",
   goals:"Show progress and feasibility of the saved savings goals.",
 };
 
 const overviewCore:readonly PlanAction[]=["totals","share","forecast","goals"];
 const overviewOptions:readonly PlanAction[]=[...overviewCore,"compare","recurring","anomaly"];
-const historical:readonly PlanAction[]=["totals","share","recent","largest","compare","anomaly","recurring"];
+const historical:readonly PlanAction[]=["totals","share","recent","largest","compare","anomaly","recurring","habits"];
 const planning:readonly PlanAction[]=["forecast","purchase","spendable","salary","goals"];
 export const financialPlanner="planFinancialTools";
 
-export function ledgerToolRequest(intent:Intent){
-  const options=intent==="overview"?overviewOptions:historical.includes(intent)?historical:planning;
+export function ledgerToolRequest(intent:Intent,requested?:readonly PlanAction[]){
+  const options=requested??(intent==="overview"?overviewOptions:historical.includes(intent)?historical:planning);
   // Only authored intent descriptions cross the provider boundary. No user
   // input, raw or normalized, is interpolated into either message.
   const complete=intent==="overview";
-  const names=complete?["first","second","third","fourth","insight"]:["first"];
+  const names=complete?["first","second","third","fourth","insight"]:["first","second","third"].slice(0,requested?.length??1);
   const meaning=complete
     ?"Build a complete review with actual totals, spending proportions, projected cash flow and savings-goal progress. Add one complementary historical insight if useful."
-    :meanings[intent];
+    :requested?requested.map(action=>meanings[action]).join(" "):meanings[intent];
   return {
     tool_choice:{type:"function",function:{name:financialPlanner}},
     messages:[
-      {role:"system",content:"You route financial requests. Select the operations that answer the semantic request. Call planFinancialTools once to choose only calculator operations. In a single request set first. In a complete review set first, second, third, fourth, and optionally insight. Do not output analysis. If a function call cannot be emitted, return its arguments as one JSON object."},
+      {role:"system",content:"You route financial requests. Select the operations that answer the semantic request. Call planFinancialTools once to choose only calculator operations. Use each required slot once and choose all operations needed. Use the optional insight slot only for a complete review. Do not output analysis. If a function call cannot be emitted, return its arguments as one JSON object."},
       {role:"user",content:meaning},
     ],
     tools:[{type:"function",function:{name:financialPlanner,
@@ -188,9 +234,15 @@ export function ledgerToolRequest(intent:Intent){
   };
 }
 
-export function readLedgerPlan(intent:Intent,call:{name:string;args:Record<string,unknown>}):PlanAction[]|null{
+export function readLedgerPlan(intent:Intent,call:{name:string;args:Record<string,unknown>},requested?:readonly PlanAction[]):PlanAction[]|null{
   const args=call.args;
   if(call.name!==financialPlanner||!Object.hasOwn(args,"first"))return null;
+  if(requested){
+    const slots=["first","second","third"].slice(0,requested.length);
+    const operations=slots.map(slot=>args[slot] as PlanAction);
+    return Object.keys(args).length===slots.length&&slots.every(slot=>Object.hasOwn(args,slot))&&
+      requested.every(action=>operations.includes(action))?operations:null;
+  }
   if(intent!=="overview")return Object.keys(args).length===1&&args.first===intent?[intent]:null;
   const slots=["first","second","third","fourth","insight"];
   if(Object.keys(args).some(key=>!slots.includes(key))||!slots.slice(0,4).every(key=>Object.hasOwn(args,key)))return null;
@@ -202,17 +254,21 @@ export function readLedgerPlan(intent:Intent,call:{name:string;args:Record<strin
 }
 
 
-export function confirmLedgerPlan(intent:Intent){
-  const name=intent==="overview"?"analyzeLedger":tools[intent];
-  return {
-    tool_choice:{type:"function",function:{name}},
-    messages:[
-      {role:"system",content:"Call the sole financial function for this operation. Use an empty JSON object. Do not answer in prose."},
-      {role:"user",content:"Call "+name+" now with {}. Return only the function call."},
-    ],
-    tools:[{type:"function",function:{name,description:"Run the "+name+" operation.",
-      parameters:{type:"object",properties:{},required:[],additionalProperties:false}}}],
-  };
+export function readModelLedgerPlan(intent:Intent,result:unknown,requested?:readonly PlanAction[]){
+  const native=parseCloudflareCalls(result,[financialPlanner])?.[0];
+  if(native)return readLedgerPlan(intent,native,requested);
+  const choices=(result as {choices?:unknown}|null)?.choices;
+  if(!Array.isArray(choices)||choices.length!==1||choices[0]?.finish_reason!=="stop")return null;
+  const message=choices[0]?.message;
+  if((message?.tool_calls!=null&&(!Array.isArray(message.tool_calls)||message.tool_calls.length))||
+    typeof message?.content!=="string"||message.content.length>512)return null;
+  // Workers AI can return the requested function's arguments as a JSON
+  // object. Both response formats must pass the same local allowlist.
+  try{
+    const args=JSON.parse(message.content);
+    if(!args||typeof args!=="object"||Array.isArray(args))return null;
+    return readLedgerPlan(intent,{name:financialPlanner,args},requested);
+  }catch{return null;}
 }
 
 function matchesAmount(amount:number,filter:AmountFilter){
@@ -303,11 +359,73 @@ export function answerLedgerQuestion(question:Question,entries:readonly Transact
 
 type AccountAnswer={text:string;evidence:Evidence[];tools:Evidence["tool"][];context?:LedgerConversation};
 
+function answerPurchaseScenario(plan:PurchasePlan,entries:Transaction[],today:string):AccountAnswer{
+  const {primary,alternative}=plan;
+  const latest=[...primary.events,...(alternative?.events??[])].map(event=>event.date).sort().at(-1);
+  const tool="simulatePurchase";
+  const context=primary.events.length?primary:undefined;
+  const response=(text:string,facts:Evidence["facts"]):AccountAnswer=>({
+    text,evidence:[{tool,title:alternative?"So sánh phương án chi":"Mô phỏng các khoản chi",facts}],tools:[tool],context,
+  });
+  if(!latest)return response("Đã bỏ khoản chi giả định khỏi kịch bản.",[]);
+  const forecast=forecastCashFlow(entries,{asOf:today,days:latest<=shiftDay(today,30)?30:60});
+  if(forecast.status!=="ready")return response("Chưa đủ lịch sử để dự báo khả năng chi cho kịch bản này.",
+    [fact("Dữ liệu cần thêm","Cần giao dịch trên nhiều ngày để ước tính dòng tiền.")]);
+  const {startingVnd}=forecast;
+  const through=latest;
+  const baseline=forecast.points.filter(point=>point.date<=through);
+  function project(events:PurchaseContext[]){
+    const points=baseline.map(point=>({
+      date:point.date,
+      balanceVnd:events.filter(event=>event.date<=point.date).reduce((balance,event)=>addVnd(balance,-event.amountVnd),point.balanceVnd),
+    }));
+    const decisionDate=events.map(event=>event.date).sort().at(-1)??through;
+    return {balance:points.at(-1)!.balanceVnd,decisionDate,decisionBalance:points.find(point=>point.date===decisionDate)!.balanceVnd,
+      shortage:startingVnd<0?today:points.find(point=>point.balanceVnd<0)?.date};
+  }
+  const result=project(primary.events);
+  const verdict=(balance:number)=>balance>=0?"Đủ theo dự báo, còn "+formatVnd(balance):"Chưa đủ theo dự báo, thiếu "+formatVnd(-balance);
+  const scenarioFacts=(events:PurchaseContext[],label:string)=>events.map((event,index)=>
+    money(label+" "+(index+1)+" · "+formatDate(event.date),event.amountVnd));
+  const risks=(date:string|undefined)=>date?"Dự báo có ngày số dư âm từ "+formatDate(date)+".":"Dự báo chưa thấy số dư âm trong kỳ.";
+  const assumptions="Dự báo giữ nguyên thu và chi nền theo sổ; kết quả thay đổi nếu dòng tiền thực tế khác.";
+  const facts=[...scenarioFacts(primary.events,alternative?"A · Khoản":"Khoản"),money("Số dư gốc dự báo đến "+formatDate(latest),baseline.at(-1)!.balanceVnd),
+    money("Số dư sau các khoản giả định"+(alternative?" · A":""),result.balance),
+    fact("Rủi ro dòng tiền"+(alternative?" · A":""),risks(result.shortage))];
+  if(alternative){
+    const other=project(alternative.events);
+    facts.push(...scenarioFacts(alternative.events,"B · Khoản"),money("Số dư sau các khoản giả định · B",other.balance),
+      money("Chênh lệch B so với A",addVnd(other.balance,-result.balance)),fact("Rủi ro dòng tiền · B",risks(other.shortage)));
+    return response("Phương án A vào "+formatDate(result.decisionDate)+": "+verdict(result.decisionBalance)+
+      ". Phương án B vào "+formatDate(other.decisionDate)+": "+verdict(other.decisionBalance)+
+      ". Các số dư so sánh cùng tính đến "+formatDate(latest)+". "+assumptions,facts);
+  }
+  return response(verdict(result.balance)+" vào "+formatDate(latest)+" sau "+primary.events.length+" khoản giả định. "+risks(result.shortage)+" "+assumptions,facts);
+}
+
 async function answerOne(question:Question,entries:Transaction[],today:string,goals:SavingsGoal[]):Promise<AccountAnswer|null>{
   const {intent,purchase}=question;
   const tool=tools[intent];
+  if(intent==="purchase"&&question.scenario)return answerPurchaseScenario(question.scenario,entries,today);
+  if(intent==="purchase"&&purchase){
+    const {amountVnd,date}=purchase;
+    const days=date<=shiftDay(today,30)?30:60;
+    const simulation=simulatePurchase(entries,{asOf:today,days,name:"Khoản mua",date,amountVnd});
+    const facts=[money("Giá mua giả định",amountVnd)];
+    let text="Chưa đủ lịch sử để đánh giá khoản mua.";
+    if(simulation.status==="ready"){
+      const {afterVnd,beforeVnd,shortageDate,alternativeDate}=simulation;
+      const verdict=afterVnd>=0?"Đủ theo dự báo, còn "+formatVnd(afterVnd):"Chưa đủ theo dự báo, thiếu "+formatVnd(-afterVnd);
+      const risk=shortageDate?"Dự báo có ngày số dư âm từ "+formatDate(shortageDate)+".":"Dự báo chưa thấy số dư âm trong kỳ.";
+      text=verdict+" vào "+formatDate(date)+". "+risk+" Thu và chi nền lấy từ dự báo của sổ hiện có.";
+      facts.push(money("Số dư trước khi mua",beforeVnd),money("Số dư sau khoản mua và phí tháng đầu",afterVnd),
+        fact("Ngày đầu dự kiến thiếu tiền",shortageDate?formatDate(shortageDate):"Chưa thấy trong kỳ"),
+        fact("Ngày mua thay thế",alternativeDate?formatDate(alternativeDate):"Chưa có ngày thay thế theo tiêu chí mô phỏng"));
+    }
+    return {text,evidence:[{tool,title:"Mô phỏng ngày "+formatDate(date),facts}],tools:[tool],context:purchase};
+  }
   const response=(text:string,title:string,facts:Evidence["facts"]):AccountAnswer=>({text,evidence:[{tool,title,facts}],tools:[tool],
-    ...(intent==="salary"?{context:{salaryReduction:question.salaryReduction!}}:{})});
+});
   if(intent==="spendable"){
     const through=shiftDay(shiftMonth(monthStart(today),1),-1);
     const predicted=forecastCashFlow(entries,{asOf:today,days:30});
@@ -323,42 +441,52 @@ async function answerOne(question:Question,entries:Transaction[],today:string,go
   if(intent==="salary"){
     const month=shiftMonth(monthStart(today),1);
     const end=shiftDay(shiftMonth(month,1),-1);
-    const reduction=question.salaryReduction!;
-    const title="Giả định lương giảm "+reduction+"% · "+periodLabel({from:month,through:end});
+    const {salaryReduction,expenseIncrease}=question;
+    const changes=[salaryReduction&&"lương giảm "+salaryReduction+"%",expenseIncrease&&"chi biến đổi tăng "+expenseIncrease+"%"].filter(Boolean).join(", ");
+    const title="Giả định "+changes+" · "+periodLabel({from:month,through:end});
+    const context={...(salaryReduction?{salaryReduction}:{}),...(expenseIncrease?{expenseIncrease}:{})};
     const baseline=forecastCashFlow(entries,{asOf:today,days:90});
-    if(baseline.status!=="ready"||!baseline.salaryDates.some(date=>date.startsWith(month.slice(0,7))))return response(
-      "Chưa có dự báo lương đáng dùng cho tháng sau.",title,[fact("Kết quả","Cần đủ lịch sử và một khoản lương dự kiến trong tháng.")]);
-    const scenario=forecastCashFlow(entries,{asOf:today,days:90,salaryScenario:{month:month.slice(0,7),reductionPercent:reduction}});
+    if(baseline.status!=="ready"||salaryReduction&&!baseline.salaryDates.some(date=>date.startsWith(month.slice(0,7))))return {...response(
+      salaryReduction?"Chưa có dự báo lương đáng dùng cho tháng sau.":"Chưa đủ lịch sử để dự báo chi phí tháng sau.",
+      title,[fact("Kết quả","Cần thêm lịch sử và dòng tiền phù hợp trong kỳ.")]),context};
+    const scenario=forecastCashFlow(entries,{asOf:today,days:90,
+      ...(salaryReduction?{salaryScenario:{month:month.slice(0,7),reductionPercent:salaryReduction}}:{}),
+      ...(expenseIncrease?{expenseScenario:{month:month.slice(0,7),increasePercent:expenseIncrease}}:{}),
+    });
     if(scenario.status!=="ready")return null;
     const original=baseline.points.find(point=>point.date===end)!.balanceVnd;
     const edited=scenario.points.find(point=>point.date===end)!.balanceVnd;
     const lowest=scenario.points.filter(point=>point.date>=month&&point.date<=end).reduce((low,point)=>point.balanceVnd<low.balanceVnd?point:low);
-    return response("Mô phỏng chỉ giảm lương dự kiến tháng sau. Các dòng tiền khác giữ theo dự báo và sổ giao dịch không bị sửa.",
-      title,[money("Số dư cuối tháng theo dự báo gốc",original),money("Số dư cuối tháng nếu lương giảm",edited),
-      money("Chênh lệch so với dự báo gốc",edited-original),money("Mức thấp nhất có thể chạm · "+formatDate(lowest.date),lowest.balanceVnd),
+    const result=response("Số dư cuối tháng sau dự kiến "+formatVnd(edited)+". " +
+      (expenseIncrease?"Mức tăng áp dụng cho chi biến đổi hằng ngày; các khoản định kỳ giữ nguyên. ":"")+
+      "Dự báo dựa trên sổ hiện có.",title,[money("Số dư cuối tháng theo dự báo gốc",original),money("Số dư cuối tháng theo giả định",edited),
+      money("Chênh lệch so với dự báo gốc",addVnd(edited,-original)),money("Mức thấp nhất có thể chạm · "+formatDate(lowest.date),lowest.balanceVnd),
       fact("Độ tin cậy",scenario.lowConfidence?"Thấp vì lịch sử dưới 30 ngày.":"Phụ thuộc vào dữ liệu đã ghi.")]);
+    return {...result,context};
   }
-  if(intent!=="forecast"&&intent!=="purchase"&&intent!=="goals")return answerLedgerQuestion(question,entries,today);
-  const result=await executeTool({asOf:today,entries,goals,private:true},tool,purchase??(intent==="forecast"?{days:30}:{}));
+  if(intent==="purchase")return null;
+  if(intent!=="forecast"&&intent!=="goals"&&intent!=="habits")return answerLedgerQuestion(question,entries,today);
+  const args=intent==="forecast"?{days:30}:intent==="habits"?{focus:"behavior"}:{};
+  const result=await executeTool({asOf:today,entries,goals,private:true},tool,args);
   if(!result)return null;
-  let text=intent==="forecast"?"Dự báo 30 ngày dựa trên giao dịch đã ghi, có thể thay đổi.":"Tiến độ và khả năng đạt hạn của mục tiêu đã lưu.";
-  if(purchase){
-    const shortage=result.facts.find(row=>row.label==="Ngày đầu dự kiến thiếu tiền")?.value;
-    const assessment=shortage==="Chưa thấy trong kỳ"?"Dự báo chưa thấy số dư âm trong kỳ.":
-      shortage?"Trong kịch bản này, số dư dự kiến âm từ "+shortage+".":"Chưa đủ lịch sử để đánh giá khoản mua.";
-    text="Mô phỏng khoản mua "+formatVnd(purchase.amountVnd)+" vào "+formatDate(purchase.date)+". "+assessment;
-  }
-  return {text,evidence:[result],tools:[tool],...(purchase?{context:purchase}:{})};
+  const text=intent==="forecast"?"Dự báo 30 ngày dựa trên giao dịch đã ghi, có thể thay đổi.":
+    intent==="habits"?"Thói quen chi tiêu dựa trên giao dịch đã ghi trong tối đa 56 ngày.":"Tiến độ và khả năng đạt hạn của mục tiêu đã lưu.";
+  return {text,evidence:[result],tools:[tool]};
 }
 
 export async function answerAccountQuestion(
   question:Question,entries:Transaction[],today:string,
-  operations:readonly PlanAction[]=question.intent==="overview"?overviewCore:[question.intent],
+  operations:readonly PlanAction[]=requestedActions(question)??(question.intent==="overview"?overviewCore:[question.intent]),
   goals:SavingsGoal[]=[]
 ):Promise<AccountAnswer|null>{
-  const results=await Promise.all(operations.map(intent=>answerOne({...question,intent},entries,today,goals)));
+  const results=await Promise.all(operations.map(intent=>{
+    const part=question.parts?.find(candidate=>candidate.intent===intent)??{...question,intent};
+    return answerOne(part,entries,today,goals);
+  }));
   if(results.some(result=>result===null))return null;
   const answers=results.filter((result):result is AccountAnswer=>result!==null);
+  if(question.parts)return {text:answers.map(answer=>answer.text).join(" "),evidence:answers.flatMap(answer=>answer.evidence),
+    tools:[...new Set(answers.flatMap(answer=>answer.tools))],context:answers.find(answer=>answer.context)?.context};
   if(question.intent!=="overview")return answers[0]??null;
   return {text:"Tổng quan sổ tài khoản. Các phần dự báo và khả năng đạt mục tiêu dựa trên giả định của FinPilot.",
     evidence:answers.flatMap(result=>result.evidence),tools:[...new Set(answers.flatMap(result=>result.tools))]};

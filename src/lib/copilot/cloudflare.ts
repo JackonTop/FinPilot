@@ -1,5 +1,5 @@
 import "server-only";
-import {confirmLedgerPlan,financialPlanner,ledgerToolRequest,readLedgerPlan} from "./account-ledger";
+import {ledgerToolRequest,readModelLedgerPlan} from "./account-ledger";
 import {adviceText,executeTool,matchesAdvice} from "./tools";
 import {demoQuestions,type ReviewPurchase} from "./release";
 import {makeDemoLedger} from "../finance/demo";
@@ -25,7 +25,7 @@ export function accountCopilotEnabled(){
   return cloudflareCopilotEnabled()&&process.env.FINPILOT_PERSONAL_COPILOT_ENABLED==="true";
 }
 
-type ToolRequest=ReturnType<typeof ledgerToolRequest>|ReturnType<typeof confirmLedgerPlan>|NonNullable<ReturnType<typeof cloudflarePresetRequest>>;
+type ToolRequest=ReturnType<typeof ledgerToolRequest>|NonNullable<ReturnType<typeof cloudflarePresetRequest>>;
 async function reserve(owner:string,signal:AbortSignal){
   const now=new Date();
   const budgets=cloudflareBudgets(owner,now);
@@ -60,36 +60,11 @@ async function callModel(request:ToolRequest,signal:AbortSignal){
   return result;
 }
 
-// Workers AI can return a planning object's arguments in the text channel.
-// Accept only the same bounded schema, then require an actual tool call before
-// using the plan. A single reservation allows at most two inferences.
-function readClassification(result:unknown){
-  const choices=(result as {choices?:unknown}|null)?.choices;
-  if(!Array.isArray(choices)||choices.length!==1)return null;
-  const message=choices[0]?.message;
-  if(choices[0]?.finish_reason!=="stop"||
-    (message?.tool_calls!==undefined&&message.tool_calls!==null&&(!Array.isArray(message.tool_calls)||message.tool_calls.length))||
-    typeof message?.content!=="string"||message.content.length>512)return null;
-  try{
-    const args=JSON.parse(message.content);
-    return args&&typeof args==="object"&&!Array.isArray(args)?{name:financialPlanner,args}:null;
-  }catch{return null;}
-}
-
-export async function selectAccountLedgerPlan(intent:Parameters<typeof ledgerToolRequest>[0],owner:string,signal:AbortSignal){
+export async function selectAccountLedgerPlan(intent:Parameters<typeof ledgerToolRequest>[0],owner:string,signal:AbortSignal,requested?:Parameters<typeof ledgerToolRequest>[1]){
   await reserve(owner,signal);
-  const result=await callModel(ledgerToolRequest(intent),signal);
-  const nativeCall=parseCloudflareCalls(result,[financialPlanner])?.[0];
-  const call=nativeCall??readClassification(result);
-  const plan=call?readLedgerPlan(intent,call):null;
+  const result=await callModel(ledgerToolRequest(intent,requested),signal);
+  const plan=readModelLedgerPlan(intent,result,requested);
   if(!plan)throw new CopilotFailure("invalidReply");
-  if(!nativeCall){
-    const confirmation=confirmLedgerPlan(intent);
-    const verified=parseCloudflareCalls(await callModel(confirmation,signal))?.[0];
-    if(!verified||verified.name!==confirmation.tool_choice.function.name||Object.keys(verified.args).length){
-      throw new CopilotFailure("invalidReply");
-    }
-  }
   return plan;
 }
 

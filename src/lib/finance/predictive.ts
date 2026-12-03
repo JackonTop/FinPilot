@@ -3,7 +3,8 @@ import {isDate,maxVnd,type Transaction} from "./transactions";
 export const horizons = [7,30,60,90] as const;
 export type Horizon = typeof horizons[number];
 type SalaryScenario={month:string;reductionPercent:number};
-export type ForecastInput = {asOf:string;days:Horizon;salaryScenario?:SalaryScenario};
+type ExpenseScenario={month:string;increasePercent:number};
+export type ForecastInput = {asOf:string;days:Horizon;salaryScenario?:SalaryScenario;expenseScenario?:ExpenseScenario};
 export type BalancePoint = {date:string;balanceVnd:number};
 export type Forecast = {status:"insufficient"} | {status:"ready";startingVnd:number;dailyExpenseVnd:number;oneOffExpenseCount:number; recurringCount:number; lowConfidence:boolean; points:BalancePoint[];lowest:BalancePoint;nextSalaryDate:string|null;salaryDates:string[];shortageDate:string|null};
 export type PurchaseInput = ForecastInput & {name:string;date:string;amountVnd:number;monthlyExpenseVnd?:number};
@@ -94,10 +95,12 @@ export function monthlyRecurringPatterns(entries: readonly Transaction[], asOf: 
 }
 
 export function forecastCashFlow(entries:readonly Transaction[], input:ForecastInput):Forecast {
-  const {asOf,days,salaryScenario}=input;
+  const {asOf,days,salaryScenario,expenseScenario}=input;
   if(!isDate(asOf)||!horizons.includes(days)) throw new RangeError("Invalid forecast range");
   if(salaryScenario&&(!isDate(salaryScenario.month+"-01")||!Number.isInteger(salaryScenario.reductionPercent)||
     salaryScenario.reductionPercent<1||salaryScenario.reductionPercent>100))throw new RangeError("Invalid salary scenario");
+  if(expenseScenario&&(!isDate(expenseScenario.month+"-01")||!Number.isInteger(expenseScenario.increasePercent)||
+    expenseScenario.increasePercent<1||expenseScenario.increasePercent>100))throw new RangeError("Invalid expense scenario");
   const end=shiftDay(asOf,days);
   if(!isDate(end)) throw new RangeError("Invalid forecast end");
   const floor=shiftDay(asOf,-89);
@@ -160,7 +163,9 @@ export function forecastCashFlow(entries:readonly Transaction[], input:ForecastI
   let balanceVnd=startingVnd;
   const points=Array.from({length:days},(_,i)=>{
     const date=shiftDay(asOf,i+1);
-    balanceVnd=balanceVnd+(flows.get(date)??0)-dailyExpenseVnd;
+    const daily=expenseScenario&&date.startsWith(expenseScenario.month+"-")?
+      Math.round(dailyExpenseVnd*(100+expenseScenario.increasePercent)/100):dailyExpenseVnd;
+    balanceVnd=balanceVnd+(flows.get(date)??0)-daily;
     if(!Number.isSafeInteger(balanceVnd))throw new RangeError("Balance overflow");
     return {date,balanceVnd};
   });

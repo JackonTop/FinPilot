@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {getFinancialSummary,getSpendingByCategory} from "../src/lib/finance/calculations";
 import {formatVnd,type Transaction} from "../src/lib/finance/transactions";
-import {answerAccountQuestion,answerLedgerQuestion,parseLedgerQuestion,ledgerToolRequest,readLedgerPlan,financialPlanner} from "../src/lib/copilot/account-ledger";
+import {answerAccountQuestion,answerLedgerQuestion,parseLedgerQuestion,ledgerToolRequest,readLedgerPlan,readModelLedgerPlan,financialPlanner,requestedActions} from "../src/lib/copilot/account-ledger";
 
 const today="2026-12-12";
 const period={from:"2026-12-01",through:today};
@@ -139,4 +139,43 @@ test("deterministic salary scenario adjusts only next-month salary and retains a
   const result=await answerAccountQuestion(query("Nếu tháng sau lương giảm 20% thì sao?"),salaryHistory,today);
   assert.equal(result?.evidence[0].facts.find(f=>f.label==="Chênh lệch so với dự báo gốc")?.value,formatVnd(-1_000_000));
   assert.deepEqual(salaryHistory,snapshot);
+});
+
+test("combined questions preserve each tool's own period and validate all requested operations",async()=>{
+  const question=query("Thu chi tháng trước và tỷ trọng ăn uống tháng này");
+  const actions=requestedActions(question);
+  assert.deepEqual(actions,["totals","share"]);
+  const wire=JSON.stringify(ledgerToolRequest(question.intent,actions));
+  assert.doesNotMatch(wire,/2026|ăn uống|food|private/);
+  const planner=(args:Record<string,unknown>)=>readLedgerPlan(question.intent,{name:financialPlanner,args},actions);
+  assert.equal(planner({first:"totals",second:"totals"}),null);
+  assert.equal(planner({first:"share",second:"recent"}),null);
+  const ordered=planner({first:"share",second:"totals"});
+  assert.deepEqual(ordered,["share","totals"]);
+  const answer=await answerAccountQuestion(question,history,today,ordered!);
+  assert.deepEqual(answer?.tools,["getSpendingByCategory","getFinancialSummary"]);
+  assert.ok(answer?.evidence[0].facts.some(f=>f.value.includes("31")));
+  assert.ok(answer?.evidence[1].facts.some(f=>f.label==="Chi tiêu"&&f.value===formatVnd(200_000)));
+});
+
+test("spending habit questions reuse Insights evidence and decline unsupported windows",async()=>{
+  const result=await answerAccountQuestion(query("Thói quen chi tiêu của tôi thế nào?"),history,today);
+  assert.deepEqual(result?.tools,["analyzeLedger"]);
+  assert.equal(result?.evidence[0].facts.find(f=>f.label==="Số ngày ghi nhận chi phí")?.value,"4");
+  assert.equal(parseLedgerQuestion({mode:"account",consent:true,question:"Thói quen chi tiêu tháng này"},today),null);
+});
+
+
+test("one inference accepts only native tool calls or exact validated JSON arguments",()=>{
+  const native={choices:[{finish_reason:"tool_calls",message:{tool_calls:[
+    {type:"function",function:{name:financialPlanner,arguments:'{"first":"purchase"}'}},
+  ]}}]};
+  assert.deepEqual(readModelLedgerPlan("purchase",native),["purchase"]);
+  const json=(content:string,tool_calls?:unknown)=>({choices:[{finish_reason:"stop",message:{content,tool_calls}}]});
+  assert.deepEqual(readModelLedgerPlan("purchase",json('{"first":"purchase"}')),["purchase"]);
+  assert.deepEqual(readModelLedgerPlan("totals",json('{"first":"share","second":"totals"}'),["totals","share"]),["share","totals"]);
+  for(const invalid of [
+    json('{"first":"purchase","amountVnd":1}'),json('{"first":"goals"}'),json('[{"first":"purchase"}]'),
+    json('{"first":"purchase"}',native.choices[0].message.tool_calls.concat(native.choices[0].message.tool_calls)),
+  ])assert.equal(readModelLedgerPlan("purchase",invalid),null);
 });

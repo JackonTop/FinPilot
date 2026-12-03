@@ -140,4 +140,6 @@ Production Chrome covered Copilot consent and reset, layouts at 390, 768 and 144
 
 - API kiểm tra tài khoản đã xác nhận email, origin, đồng ý, giới hạn Upstash và tài khoản dự kiến của giao diện. Dashboard và Copilot đọc cùng sổ từ Supabase với RLS hiện có. Không thêm migration hay quyền ghi cho Copilot.
 - Câu hỏi tiếng Việt được chuyển thành mô tả ý định giới hạn. Workers AI chọn phép phân tích có cấu trúc. FinPilot xác thực kế hoạch, chạy các phép tính và dựng kết quả ngay trên server. Câu hỏi gốc, ghi chú, số tiền hoặc ngày từ prompt, giao dịch, mục tiêu và định danh không được gửi ra nhà cung cấp.
-- Copilot giữ một tình huống ngắn trong phiên giao diện để đổi giá hoặc ngày mua và điều chỉnh tỷ lệ giảm lương giả định. Số liệu thực tế, dự báo và mô phỏng được ghi nhãn riêng. Bật sổ tài khoản bằng cờ riêng chỉ sau kiểm thử phát hành.
+- Copilot giữ kịch bản tối đa bốn khoản chi, hỗ trợ thêm, đổi số tiền/ngày, bỏ khoản và so sánh hai phương án. Mô phỏng cộng dồn theo ngày trên cùng dòng tiền nền. Có thể điều chỉnh lương/chi biến đổi tháng sau và ghép tối đa ba phân tích có kỳ riêng. Số liệu thực tế, dự báo và mô phỏng được ghi nhãn riêng. Bật sổ tài khoản bằng cờ riêng chỉ sau kiểm thử phát hành.
+
+- Mốc rollback cho đợt ổn định Copilot là `7d82110`: 10/50 lượt mỗi tài khoản và 20/100 lượt toàn app theo phút/ngày, QA dùng bộ đếm riêng. Ca bắt buộc gồm hội thoại phở 500.000 đồng + PC 10.000.000 đồng, kiểm thử câu chưa dùng để triển khai và đối chiếu Dashboard.
